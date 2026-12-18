@@ -215,7 +215,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorNam
       notify(
         'success',
         editingProduct ? 'Product Updated' : 'Product Added',
-        `${formName.trim()} has been saved offline and queued for sync.`
+        `${formName.trim()} has been saved.`
       );
       setProductModalOpen(false);
     } catch (err) {

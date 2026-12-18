@@ -208,7 +208,7 @@ export const PosPage: React.FC<PosPageProps> = ({
       notify(
         'success',
         'Sale Recorded',
-        `Receipt ${result.sale.receiptNumber} saved offline and stock updated.`
+        `Receipt ${result.sale.receiptNumber} recorded and stock updated.`
       );
     } catch (err) {
       notify('error', 'Checkout Failed', err instanceof Error ? err.message : 'Unable to process sale.');

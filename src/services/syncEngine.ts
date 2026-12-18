@@ -117,8 +117,35 @@ async function ensureCloudBootstrap(userId: string, email: string | null): Promi
   if (activeBizId) {
     const biz = await db.businesses.get(activeBizId);
     if (biz) {
-      await upsertBusinessToCloud(biz, userId);
-      await db.businesses.update(biz.id, { syncStatus: 'synced' });
+      const { data: existingCloudBiz, error: lookupErr } = await supabase
+        .from('businesses')
+        .select('id, owner_id')
+        .eq('id', biz.id)
+        .maybeSingle();
+
+      if (lookupErr) throw new Error(`Business lookup error: ${lookupErr.message}`);
+
+      if (!existingCloudBiz) {
+        await upsertBusinessToCloud(biz, userId);
+        await db.businesses.update(biz.id, { syncStatus: 'synced' });
+      } else if (biz.syncStatus !== 'synced') {
+        const { data: memRow } = await supabase
+          .from('business_memberships')
+          .select('role')
+          .eq('business_id', biz.id)
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        const canUpdateBiz =
+          existingCloudBiz.owner_id === userId ||
+          memRow?.role === 'owner' ||
+          memRow?.role === 'manager';
+
+        if (canUpdateBiz) {
+          await upsertBusinessToCloud(biz, userId);
+          await db.businesses.update(biz.id, { syncStatus: 'synced' });
+        }
+      }
 
       // 3. Ensure pending categories exist in cloud before products/expenses reference them
       const pendingCats = await db.categories
@@ -454,7 +481,7 @@ export async function runSyncCycle(options?: {
         syncedCount: 0,
         failedCount: 0,
         skippedCount: await db.syncQueue.where('status').anyOf(['pending', 'failed']).count(),
-        message: 'Sign in under Settings → Cloud Synchronization to sync pending records.',
+        message: 'Use the Sign In / Create Account button in the header to sign in and sync pending records.',
       };
     }
 

@@ -5,6 +5,8 @@ import {
   CloudOff,
   Download,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Menu,
   Package,
   Receipt,
@@ -31,6 +33,11 @@ interface LayoutProps {
   failedCount: number;
   onSyncNow: () => void;
   onOpenSyncModal: () => void;
+  isAuthenticated: boolean;
+  onOpenAuthModal: () => void;
+  authEmail?: string | null;
+  authRoleLabel?: string | null;
+  onSignOut?: () => void;
   children: React.ReactNode;
 }
 
@@ -55,6 +62,11 @@ export const Layout: React.FC<LayoutProps> = ({
   failedCount,
   onSyncNow,
   onOpenSyncModal,
+  isAuthenticated,
+  onOpenAuthModal,
+  authEmail,
+  authRoleLabel,
+  onSignOut,
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -162,6 +174,28 @@ export const Layout: React.FC<LayoutProps> = ({
         <div className="px-1 text-xs text-slate-400 truncate">
           {businessName} · {userName}
         </div>
+
+        {isAuthenticated && authEmail && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs">
+            <div className="min-w-0">
+              <p className="truncate font-medium text-white">{authEmail}</p>
+              {authRoleLabel && (
+                <p className="truncate text-[11px] text-teal-300">{authRoleLabel}</p>
+              )}
+            </div>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label="Sign out"
+                title="Sign out"
+                className="shrink-0 rounded-md p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -212,25 +246,17 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenSyncModal}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
-            >
-              {isOnline ? (
-                <Wifi className="h-3.5 w-3.5 text-teal-600" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5 text-amber-600" />
-              )}
-              <span className="hidden sm:inline">
-                {isOnline ? 'Online' : 'Offline'}
-              </span>
-              {(pendingCount > 0 || failedCount > 0) && (
-                <span className="font-mono text-[11px] tabular-nums text-slate-500">
-                  · {pendingCount + failedCount} queued
-                </span>
-              )}
-            </button>
+            {!isAuthenticated && (
+              <button
+                type="button"
+                onClick={onOpenAuthModal}
+                aria-label="Sign In / Create Account"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+              >
+                <LogIn className="h-3.5 w-3.5 text-[#0F2544]" />
+                <span>Sign In / Create Account</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -243,12 +269,6 @@ export const Layout: React.FC<LayoutProps> = ({
             </button>
           </div>
         </header>
-
-        {!isOnline && (
-          <div className="no-print border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 sm:px-6">
-            Offline mode active — sales, inventory updates, and expenses are saved locally in IndexedDB and queued for synchronization.
-          </div>
-        )}
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl">{children}</div>

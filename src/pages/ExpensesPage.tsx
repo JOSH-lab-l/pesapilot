@@ -172,7 +172,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
       notify(
         'success',
         editingExpense ? 'Expense Updated' : 'Expense Recorded',
-        `${title.trim()} saved offline and queued for sync.`
+        `${title.trim()} has been saved.`
       );
       setModalOpen(false);
     } catch (err) {
@@ -273,7 +273,6 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                   <th className="px-4 py-3 font-medium">Expense</th>
                   <th className="px-4 py-3 font-medium">Category</th>
                   <th className="px-4 py-3 font-medium">Method</th>
-                  <th className="px-4 py-3 font-medium">Sync</th>
                   <th className="px-4 py-3 font-medium text-right">Amount</th>
                   <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
@@ -295,23 +294,6 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                     <td className="px-4 py-3 text-slate-600">{exp.categoryName}</td>
                     <td className="px-4 py-3 text-slate-600">
                       {formatPaymentMethod(exp.paymentMethod)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={
-                          exp.syncStatus === 'synced'
-                            ? 'text-teal-700'
-                            : exp.syncStatus === 'failed'
-                            ? 'text-red-600'
-                            : 'text-amber-700'
-                        }
-                      >
-                        {exp.syncStatus === 'synced'
-                          ? 'Synced'
-                          : exp.syncStatus === 'failed'
-                          ? 'Failed'
-                          : 'Pending'}
-                      </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
                       {formatCurrency(exp.amount, business.currency)}

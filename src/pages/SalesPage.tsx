@@ -186,7 +186,6 @@ export const SalesPage: React.FC<SalesPageProps> = ({ business, receiptFooter })
                   <th className="px-4 py-3 font-medium">Customer</th>
                   <th className="px-4 py-3 font-medium">Payment</th>
                   <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Sync</th>
                   <th className="px-4 py-3 font-medium text-right">Total</th>
                   <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
@@ -215,23 +214,6 @@ export const SalesPage: React.FC<SalesPageProps> = ({ business, receiptFooter })
                         }`}
                       >
                         {sale.paymentStatus}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={
-                          sale.syncStatus === 'synced'
-                            ? 'text-teal-700'
-                            : sale.syncStatus === 'failed'
-                            ? 'text-red-600'
-                            : 'text-amber-700'
-                        }
-                      >
-                        {sale.syncStatus === 'synced'
-                          ? 'Synced'
-                          : sale.syncStatus === 'failed'
-                          ? 'Failed'
-                          : 'Pending'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums">

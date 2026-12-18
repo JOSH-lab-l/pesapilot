@@ -434,7 +434,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <th className="px-4 py-2.5 font-medium">Receipt</th>
                     <th className="px-4 py-2.5 font-medium">Customer</th>
                     <th className="px-4 py-2.5 font-medium">Payment</th>
-                    <th className="px-4 py-2.5 font-medium">Sync</th>
                     <th className="px-4 py-2.5 font-medium text-right">Amount</th>
                   </tr>
                 </thead>
@@ -455,23 +454,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <td className="px-4 py-3 text-slate-600">
                         {formatPaymentMethod(sale.paymentMethod)} ·{' '}
                         <span className="capitalize">{sale.paymentStatus}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`text-xs font-medium ${
-                            sale.syncStatus === 'synced'
-                              ? 'text-teal-700'
-                              : sale.syncStatus === 'failed'
-                              ? 'text-red-600'
-                              : 'text-amber-700'
-                          }`}
-                        >
-                          {sale.syncStatus === 'synced'
-                            ? 'Synced'
-                            : sale.syncStatus === 'failed'
-                            ? 'Retry needed'
-                            : 'Queued locally'}
-                        </span>
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
                         {formatCurrency(sale.totalAmount, business.currency)}
