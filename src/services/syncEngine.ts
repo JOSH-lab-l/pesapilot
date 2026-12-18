@@ -1,0 +1,765 @@
+import { db } from '../db/database';
+import { getSupabaseClient, isSupabaseConfigured, verifySupabaseReachable } from '../lib/supabase';
+import type {
+  BusinessProfile,
+  Category,
+  CurrencyCode,
+  Expense,
+  InventoryMovement,
+  InventoryMovementType,
+  PaymentMethod,
+  PaymentStatus,
+  DiscountType,
+  Product,
+  Sale,
+  SaleItem,
+  SyncQueueItem,
+} from '../types/models';
+import { generateId } from '../utils/formatters';
+
+export interface SyncRunResult {
+  mode: 'local_only' | 'supabase';
+  syncedCount: number;
+  failedCount: number;
+  skippedCount: number;
+  message: string;
+}
+
+let activeSyncPromise: Promise<SyncRunResult> | null = null;
+
+async function logSyncEvent(
+  operationId: string,
+  entityType: SyncQueueItem['entityType'],
+  entityId: string,
+  status: 'success' | 'error' | 'conflict' | 'skipped',
+  message: string
+): Promise<void> {
+  await db.syncLogs.put({
+    id: generateId(),
+    operationId,
+    entityType,
+    entityId,
+    status,
+    message,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+async function upsertBusinessToCloud(biz: BusinessProfile, userId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const { data: existingCloudBiz, error: fetchBizErr } = await supabase
+    .from('businesses')
+    .select('id, owner_id')
+    .eq('id', biz.id)
+    .maybeSingle();
+
+  if (fetchBizErr) throw new Error(`Business lookup error: ${fetchBizErr.message}`);
+
+  if (!existingCloudBiz) {
+    const { error: insertBizErr } = await supabase.from('businesses').insert({
+      id: biz.id,
+      owner_id: userId,
+      name: biz.name,
+      tagline: biz.tagline,
+      category: biz.category,
+      address: biz.address,
+      phone: biz.phone,
+      email: biz.email,
+      tax_id: biz.taxId,
+      currency: biz.currency,
+      default_low_stock_threshold: biz.defaultLowStockThreshold,
+      updated_at: biz.updatedAt,
+    });
+    if (insertBizErr) throw new Error(`Business creation error: ${insertBizErr.message}`);
+  } else {
+    const { error: updateBizErr } = await supabase
+      .from('businesses')
+      .update({
+        name: biz.name,
+        tagline: biz.tagline,
+        category: biz.category,
+        address: biz.address,
+        phone: biz.phone,
+        email: biz.email,
+        tax_id: biz.taxId,
+        currency: biz.currency,
+        default_low_stock_threshold: biz.defaultLowStockThreshold,
+        updated_at: biz.updatedAt,
+      })
+      .eq('id', biz.id);
+    if (updateBizErr) throw new Error(`Business update error: ${updateBizErr.message}`);
+  }
+}
+
+async function ensureCloudBootstrap(userId: string, email: string | null): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const settings = await db.settings.get('app_settings');
+  const activeBizId = settings?.activeBusinessId;
+
+  // 1. Ensure user profile row exists in public.users
+  const { error: userErr } = await supabase.from('users').upsert(
+    {
+      id: userId,
+      email: email ?? settings?.userProfile.email ?? '',
+      full_name: settings?.userProfile.name ?? 'Business Owner',
+      phone: settings?.userProfile.phone ?? '',
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'id' }
+  );
+  if (userErr) throw new Error(`User profile sync error: ${userErr.message}`);
+
+  // 2. Ensure active business exists in public.businesses (trigger creates owner membership)
+  if (activeBizId) {
+    const biz = await db.businesses.get(activeBizId);
+    if (biz) {
+      await upsertBusinessToCloud(biz, userId);
+      await db.businesses.update(biz.id, { syncStatus: 'synced' });
+
+      // 3. Ensure pending categories exist in cloud before products/expenses reference them
+      const pendingCats = await db.categories
+        .where('businessId')
+        .equals(biz.id)
+        .filter((c) => c.syncStatus !== 'synced')
+        .toArray();
+
+      if (pendingCats.length > 0) {
+        const { error: catErr } = await supabase.from('categories').upsert(
+          pendingCats.map((c) => ({
+            id: c.id,
+            business_id: c.businessId,
+            name: c.name,
+            type: c.type,
+            deleted_at: c.deletedAt,
+            updated_at: c.updatedAt,
+          })),
+          { onConflict: 'id' }
+        );
+        if (catErr) throw new Error(`Category sync error: ${catErr.message}`);
+        for (const c of pendingCats) {
+          await db.categories.update(c.id, { syncStatus: 'synced' });
+        }
+      }
+    }
+  }
+}
+
+async function markEntitySynced(item: SyncQueueItem): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction(
+    'rw',
+    [db.syncQueue, db.businesses, db.categories, db.products, db.inventoryMovements, db.sales, db.expenses],
+    async () => {
+      if (item.id !== undefined) {
+        await db.syncQueue.update(item.id, {
+          status: 'synced',
+          lastError: null,
+          updatedAt: now,
+        });
+      }
+
+      switch (item.entityType) {
+        case 'business':
+          await db.businesses.update(item.entityId, { syncStatus: 'synced' });
+          break;
+        case 'category':
+          await db.categories.update(item.entityId, { syncStatus: 'synced' });
+          break;
+        case 'product':
+          await db.products.update(item.entityId, { syncStatus: 'synced' });
+          break;
+        case 'inventory_movement':
+          await db.inventoryMovements.update(item.entityId, { syncStatus: 'synced' });
+          break;
+        case 'sale': {
+          await db.sales.update(item.entityId, { syncStatus: 'synced' });
+          const payload = item.payload as { movements?: InventoryMovement[] };
+          if (Array.isArray(payload.movements)) {
+            for (const m of payload.movements) {
+              await db.inventoryMovements.update(m.id, { syncStatus: 'synced' });
+            }
+          }
+          break;
+        }
+        case 'expense':
+          await db.expenses.update(item.entityId, { syncStatus: 'synced' });
+          break;
+      }
+    }
+  );
+}
+
+async function markEntityFailed(item: SyncQueueItem, errorMessage: string): Promise<void> {
+  const now = new Date();
+  const attempts = item.attempts + 1;
+  const backoffMs = Math.min(30 * 60 * 1000, 15_000 * Math.pow(2, Math.min(attempts, 6)));
+  const nextRetryAt = new Date(now.getTime() + backoffMs).toISOString();
+
+  await db.transaction(
+    'rw',
+    [db.syncQueue, db.businesses, db.categories, db.products, db.inventoryMovements, db.sales, db.expenses],
+    async () => {
+      if (item.id !== undefined) {
+        await db.syncQueue.update(item.id, {
+          status: 'failed',
+          attempts,
+          lastError: errorMessage,
+          nextRetryAt,
+          updatedAt: now.toISOString(),
+        });
+      }
+
+      switch (item.entityType) {
+        case 'business':
+          await db.businesses.update(item.entityId, { syncStatus: 'failed' });
+          break;
+        case 'category':
+          await db.categories.update(item.entityId, { syncStatus: 'failed' });
+          break;
+        case 'product':
+          await db.products.update(item.entityId, { syncStatus: 'failed' });
+          break;
+        case 'inventory_movement':
+          await db.inventoryMovements.update(item.entityId, { syncStatus: 'failed' });
+          break;
+        case 'sale':
+          await db.sales.update(item.entityId, { syncStatus: 'failed' });
+          break;
+        case 'expense':
+          await db.expenses.update(item.entityId, { syncStatus: 'failed' });
+          break;
+      }
+    }
+  );
+}
+
+async function dispatchSyncOperation(item: SyncQueueItem, userId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase client is unavailable.');
+
+  if (item.entityType === 'business') {
+    const { business } = item.payload as { business: BusinessProfile };
+    await upsertBusinessToCloud(business, userId);
+  } else if (item.entityType === 'category') {
+    const { category } = item.payload as { category: Category };
+    const { error } = await supabase.from('categories').upsert(
+      {
+        id: category.id,
+        business_id: category.businessId,
+        name: category.name,
+        type: category.type,
+        deleted_at: category.deletedAt,
+        updated_at: category.updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw new Error(error.message);
+  } else if (item.entityType === 'product') {
+    if (item.action === 'delete') {
+      const payload = item.payload as { id: string; deletedAt: string };
+      const { error } = await supabase
+        .from('products')
+        .update({ deleted_at: payload.deletedAt, is_active: false, updated_at: payload.deletedAt })
+        .eq('id', payload.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { product, movement } = item.payload as {
+        product: Product;
+        movement?: InventoryMovement;
+      };
+      const { error } = await supabase.from('products').upsert(
+        {
+          id: product.id,
+          business_id: product.businessId,
+          sku: product.sku,
+          name: product.name,
+          category_id: product.categoryId || null,
+          category_name: product.categoryName,
+          unit: product.unit,
+          purchase_price: product.purchasePrice,
+          selling_price: product.sellingPrice,
+          stock_quantity: product.stockQuantity,
+          low_stock_alert: product.lowStockAlert,
+          is_active: product.isActive,
+          deleted_at: product.deletedAt,
+          updated_at: product.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+      if (error) throw new Error(error.message);
+
+      if (movement) {
+        const { error: movErr } = await supabase.from('inventory_movements').upsert(
+          {
+            id: movement.id,
+            business_id: movement.businessId,
+            product_id: movement.productId,
+            product_name: movement.productName,
+            type: movement.type,
+            quantity_delta: movement.quantityDelta,
+            previous_stock: movement.previousStock,
+            new_stock: movement.newStock,
+            unit_cost: movement.unitCost,
+            reason: movement.reason,
+            reference_id: movement.referenceId,
+            created_by: movement.createdBy,
+            created_at: movement.createdAt,
+          },
+          { onConflict: 'id' }
+        );
+        if (movErr) throw new Error(movErr.message);
+      }
+    }
+  } else if (item.entityType === 'inventory_movement') {
+    const { productId, quantityDelta, movement } = item.payload as {
+      productId: string;
+      quantityDelta: number;
+      movement: InventoryMovement;
+    };
+    const { error } = await supabase.rpc('sync_inventory_adjustment', {
+      p_operation_id: item.operationId,
+      p_business_id: item.businessId,
+      p_product_id: productId,
+      p_quantity_delta: quantityDelta,
+      p_movement: movement,
+    });
+    if (error) throw new Error(error.message);
+  } else if (item.entityType === 'sale') {
+    if (item.action === 'record_sale') {
+      const { sale, items, movements } = item.payload as {
+        sale: Sale;
+        items: SaleItem[];
+        movements: InventoryMovement[];
+      };
+      const { error } = await supabase.rpc('sync_pos_sale', {
+        p_operation_id: item.operationId,
+        p_sale: sale,
+        p_items: items,
+        p_movements: movements,
+      });
+      if (error) throw new Error(error.message);
+    } else {
+      const { sale } = item.payload as { sale: Sale };
+      const { error } = await supabase
+        .from('sales')
+        .update({
+          payment_status: sale.paymentStatus,
+          amount_paid: sale.amountPaid,
+          change_given: sale.changeGiven,
+          updated_at: sale.updatedAt,
+        })
+        .eq('id', sale.id);
+      if (error) throw new Error(error.message);
+    }
+  } else if (item.entityType === 'expense') {
+    if (item.action === 'delete') {
+      const payload = item.payload as { id: string; deletedAt: string };
+      const { error } = await supabase
+        .from('expenses')
+        .update({ deleted_at: payload.deletedAt, updated_at: payload.deletedAt })
+        .eq('id', payload.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { expense } = item.payload as { expense: Expense };
+      const { error } = await supabase.from('expenses').upsert(
+        {
+          id: expense.id,
+          business_id: expense.businessId,
+          title: expense.title,
+          category_id: expense.categoryId || null,
+          category_name: expense.categoryName,
+          amount: expense.amount,
+          expense_date: expense.expenseDate,
+          payment_method: expense.paymentMethod,
+          vendor: expense.vendor,
+          description: expense.description,
+          receipt_ref: expense.receiptRef,
+          created_by: expense.createdBy,
+          deleted_at: expense.deletedAt,
+          updated_at: expense.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+      if (error) throw new Error(error.message);
+    }
+  }
+
+  // Record idempotency confirmation in sync_records for non-RPC operations
+  if (item.entityType !== 'sale' && item.entityType !== 'inventory_movement') {
+    const { error: syncRecErr } = await supabase.from('sync_records').upsert(
+      {
+        operation_id: item.operationId,
+        business_id: item.businessId,
+        entity_type: item.entityType,
+        entity_id: item.entityId,
+        action: item.action,
+        status: 'synced',
+      },
+      { onConflict: 'operation_id' }
+    );
+    if (syncRecErr) throw new Error(`Sync record error: ${syncRecErr.message}`);
+  }
+}
+
+export async function runSyncCycle(options?: {
+  forceRetryFailed?: boolean;
+  manual?: boolean;
+}): Promise<SyncRunResult> {
+  if (activeSyncPromise) {
+    return activeSyncPromise;
+  }
+
+  activeSyncPromise = (async (): Promise<SyncRunResult> => {
+    if (!isSupabaseConfigured) {
+      return {
+        mode: 'local_only',
+        syncedCount: 0,
+        failedCount: 0,
+        skippedCount: await db.syncQueue.where('status').anyOf(['pending', 'failed']).count(),
+        message:
+          'Local-Only Mode: data is safely stored in IndexedDB. Configure Supabase to enable cloud sync.',
+      };
+    }
+
+    const connectivity = await verifySupabaseReachable();
+    if (!connectivity.reachable) {
+      return {
+        mode: 'supabase',
+        syncedCount: 0,
+        failedCount: 0,
+        skippedCount: await db.syncQueue.where('status').anyOf(['pending', 'failed']).count(),
+        message: connectivity.error ?? 'Cloud server is unreachable. Changes remain queued locally.',
+      };
+    }
+
+    if (!connectivity.schemaReady) {
+      return {
+        mode: 'supabase',
+        syncedCount: 0,
+        failedCount: 0,
+        skippedCount: await db.syncQueue.where('status').anyOf(['pending', 'failed']).count(),
+        message:
+          connectivity.error ??
+          'Database schema is not applied yet. Run supabase/migrations/001_pesapilot_schema.sql in your Supabase SQL Editor.',
+      };
+    }
+
+    if (!connectivity.authenticated || !connectivity.userId) {
+      return {
+        mode: 'supabase',
+        syncedCount: 0,
+        failedCount: 0,
+        skippedCount: await db.syncQueue.where('status').anyOf(['pending', 'failed']).count(),
+        message: 'Sign in under Settings → Cloud Synchronization to sync pending records.',
+      };
+    }
+
+    try {
+      await ensureCloudBootstrap(connectivity.userId, connectivity.email);
+    } catch (err) {
+      return {
+        mode: 'supabase',
+        syncedCount: 0,
+        failedCount: 0,
+        skippedCount: await db.syncQueue.where('status').anyOf(['pending', 'failed']).count(),
+        message: err instanceof Error ? err.message : 'Unable to initialize cloud business.',
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const candidates = (
+      await db.syncQueue
+        .where('status')
+        .anyOf(['pending', 'failed'])
+        .toArray()
+    ).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id ?? 0) - (b.id ?? 0));
+
+    const dueItems = candidates.filter((item) => {
+      if (item.status === 'pending') return true;
+      if (options?.forceRetryFailed || options?.manual) return true;
+      return !item.nextRetryAt || item.nextRetryAt <= nowIso;
+    });
+
+    let syncedCount = 0;
+    let failedCount = 0;
+    const skippedCount = candidates.length - dueItems.length;
+
+    for (const item of dueItems) {
+      if (item.id !== undefined) {
+        await db.syncQueue.update(item.id, { status: 'syncing', updatedAt: new Date().toISOString() });
+      }
+      try {
+        await dispatchSyncOperation(item, connectivity.userId);
+        await markEntitySynced(item);
+        await logSyncEvent(
+          item.operationId,
+          item.entityType,
+          item.entityId,
+          'success',
+          `Synced ${item.entityType} (${item.action})`
+        );
+        syncedCount++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unknown sync error';
+        await markEntityFailed(item, msg);
+        await logSyncEvent(item.operationId, item.entityType, item.entityId, 'error', msg);
+        failedCount++;
+      }
+    }
+
+    const settings = await db.settings.get('app_settings');
+    if (settings) {
+      await db.settings.put({
+        ...settings,
+        lastSyncedAt: syncedCount > 0 || failedCount === 0 ? new Date().toISOString() : settings.lastSyncedAt,
+        lastSyncError: failedCount > 0 ? `${failedCount} operation(s) failed to sync.` : null,
+      });
+    }
+
+    return {
+      mode: 'supabase',
+      syncedCount,
+      failedCount,
+      skippedCount,
+      message:
+        failedCount > 0
+          ? `Synced ${syncedCount} item(s), ${failedCount} failed (queued for retry).`
+          : syncedCount > 0
+          ? `Synchronized ${syncedCount} item(s) to Supabase.`
+          : 'All business records are up to date.',
+    };
+  })();
+
+  try {
+    return await activeSyncPromise;
+  } finally {
+    activeSyncPromise = null;
+  }
+}
+
+export async function pullFromSupabase(businessId: string): Promise<{
+  pulledCount: number;
+  message: string;
+}> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const connectivity = await verifySupabaseReachable();
+  if (!connectivity.reachable || !connectivity.schemaReady || !connectivity.authenticated) {
+    throw new Error(connectivity.error ?? 'Connect and sign in to Supabase first.');
+  }
+
+  let targetBusinessId = businessId;
+
+  // Check user memberships to support pulling an existing cloud business on a new device
+  const { data: memberships, error: memErr } = await supabase
+    .from('business_memberships')
+    .select('business_id')
+    .eq('is_active', true);
+  if (memErr) throw new Error(memErr.message);
+
+  if (memberships && memberships.length > 0) {
+    const hasCurrentInCloud = memberships.some((m) => m.business_id === targetBusinessId);
+    if (!hasCurrentInCloud) {
+      const [prodCount, saleCount, expCount] = await Promise.all([
+        db.products.where('businessId').equals(targetBusinessId).count(),
+        db.sales.where('businessId').equals(targetBusinessId).count(),
+        db.expenses.where('businessId').equals(targetBusinessId).count(),
+      ]);
+      if (prodCount === 0 && saleCount === 0 && expCount === 0) {
+        targetBusinessId = memberships[0].business_id;
+        const { data: cloudBiz } = await supabase
+          .from('businesses')
+          .select('*')
+          .eq('id', targetBusinessId)
+          .maybeSingle();
+        if (cloudBiz) {
+          await db.businesses.put({
+            id: cloudBiz.id,
+            name: cloudBiz.name,
+            tagline: cloudBiz.tagline ?? '',
+            category: cloudBiz.category ?? 'Retail',
+            address: cloudBiz.address ?? '',
+            phone: cloudBiz.phone ?? '',
+            email: cloudBiz.email ?? '',
+            taxId: cloudBiz.tax_id ?? '',
+            currency: (cloudBiz.currency as CurrencyCode) ?? 'UGX',
+            defaultLowStockThreshold: Number(cloudBiz.default_low_stock_threshold ?? 5),
+            createdAt: cloudBiz.created_at,
+            updatedAt: cloudBiz.updated_at,
+            syncStatus: 'synced',
+          });
+          await db.settings.update('app_settings', { activeBusinessId: cloudBiz.id });
+        }
+      }
+    }
+  }
+
+  const [catRes, prodRes, saleRes, saleItemRes, expRes, movRes] = await Promise.all([
+    supabase.from('categories').select('*').eq('business_id', targetBusinessId),
+    supabase.from('products').select('*').eq('business_id', targetBusinessId),
+    supabase.from('sales').select('*').eq('business_id', targetBusinessId),
+    supabase.from('sale_items').select('*').eq('business_id', targetBusinessId),
+    supabase.from('expenses').select('*').eq('business_id', targetBusinessId),
+    supabase.from('inventory_movements').select('*').eq('business_id', targetBusinessId),
+  ]);
+
+  for (const res of [catRes, prodRes, saleRes, saleItemRes, expRes, movRes]) {
+    if (res.error) throw new Error(res.error.message);
+  }
+
+  let pulledCount = 0;
+
+  await db.transaction(
+    'rw',
+    [db.categories, db.products, db.sales, db.saleItems, db.expenses, db.inventoryMovements],
+    async () => {
+      for (const row of catRes.data ?? []) {
+        const local = await db.categories.get(row.id);
+        if (local && local.syncStatus === 'pending') continue;
+        await db.categories.put({
+          id: row.id,
+          businessId: row.business_id,
+          name: row.name,
+          type: row.type,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          deletedAt: row.deleted_at,
+          syncStatus: 'synced',
+        });
+        pulledCount++;
+      }
+
+      for (const row of prodRes.data ?? []) {
+        const local = await db.products.get(row.id);
+        if (local && local.syncStatus === 'pending') continue;
+        await db.products.put({
+          id: row.id,
+          businessId: row.business_id,
+          sku: row.sku ?? '',
+          name: row.name,
+          categoryId: row.category_id ?? '',
+          categoryName: row.category_name ?? 'General Merchandise',
+          unit: row.unit ?? 'pcs',
+          purchasePrice: Number(row.purchase_price),
+          sellingPrice: Number(row.selling_price),
+          stockQuantity: Number(row.stock_quantity),
+          lowStockAlert: Number(row.low_stock_alert),
+          isActive: Boolean(row.is_active),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          deletedAt: row.deleted_at,
+          syncStatus: 'synced',
+        });
+        pulledCount++;
+      }
+
+      for (const row of saleRes.data ?? []) {
+        const local = await db.sales.get(row.id);
+        if (local && local.syncStatus === 'pending') continue;
+        await db.sales.put({
+          id: row.id,
+          businessId: row.business_id,
+          receiptNumber: row.receipt_number,
+          idempotencyKey: row.idempotency_key,
+          customerName: row.customer_name ?? 'Walk-in Customer',
+          customerPhone: row.customer_phone ?? '',
+          subtotal: Number(row.subtotal),
+          discountType: row.discount_type as DiscountType,
+          discountValue: Number(row.discount_value),
+          discountAmount: Number(row.discount_amount),
+          totalAmount: Number(row.total_amount),
+          paymentMethod: row.payment_method as PaymentMethod,
+          paymentStatus: row.payment_status as PaymentStatus,
+          amountPaid: Number(row.amount_paid),
+          changeGiven: Number(row.change_given),
+          notes: row.notes ?? '',
+          cashierName: row.cashier_name ?? '',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          syncStatus: 'synced',
+        });
+        pulledCount++;
+      }
+
+      for (const row of saleItemRes.data ?? []) {
+        const parentSale = await db.sales.get(row.sale_id);
+        if (parentSale && parentSale.syncStatus === 'pending') continue;
+        await db.saleItems.put({
+          id: row.id,
+          saleId: row.sale_id,
+          businessId: row.business_id,
+          productId: row.product_id,
+          productName: row.product_name,
+          sku: row.sku ?? '',
+          unit: row.unit ?? 'pcs',
+          quantity: Number(row.quantity),
+          unitPrice: Number(row.unit_price),
+          unitCost: Number(row.unit_cost),
+          lineTotal: Number(row.line_total),
+          createdAt: row.created_at,
+        });
+      }
+
+      for (const row of expRes.data ?? []) {
+        const local = await db.expenses.get(row.id);
+        if (local && local.syncStatus === 'pending') continue;
+        await db.expenses.put({
+          id: row.id,
+          businessId: row.business_id,
+          title: row.title,
+          categoryId: row.category_id ?? '',
+          categoryName: row.category_name ?? 'Other Expenses',
+          amount: Number(row.amount),
+          expenseDate: row.expense_date,
+          paymentMethod: row.payment_method as PaymentMethod,
+          vendor: row.vendor ?? '',
+          description: row.description ?? '',
+          receiptRef: row.receipt_ref ?? '',
+          createdBy: row.created_by ?? '',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          deletedAt: row.deleted_at,
+          syncStatus: 'synced',
+        });
+        pulledCount++;
+      }
+
+      for (const row of movRes.data ?? []) {
+        const local = await db.inventoryMovements.get(row.id);
+        if (local && local.syncStatus === 'pending') continue;
+        await db.inventoryMovements.put({
+          id: row.id,
+          businessId: row.business_id,
+          productId: row.product_id,
+          productName: row.product_name,
+          type: row.type as InventoryMovementType,
+          quantityDelta: Number(row.quantity_delta),
+          previousStock: Number(row.previous_stock),
+          newStock: Number(row.new_stock),
+          unitCost: Number(row.unit_cost),
+          reason: row.reason ?? '',
+          referenceId: row.reference_id,
+          createdBy: row.created_by ?? '',
+          createdAt: row.created_at,
+          syncStatus: 'synced',
+        });
+      }
+    }
+  );
+
+  return {
+    pulledCount,
+    message: `Pulled ${pulledCount} cloud record(s) into local IndexedDB.`,
+  };
+}
+
+export async function clearSyncedQueueHistory(): Promise<void> {
+  await db.syncQueue.where('status').equals('synced').delete();
+}
