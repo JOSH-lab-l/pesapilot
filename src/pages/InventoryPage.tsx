@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowDownCircle,
@@ -19,15 +19,29 @@ import {
   saveCategoryOffline,
   saveProductOffline,
 } from '../db/operations';
-import type { BusinessProfile, InventoryMovementType, Product } from '../types/models';
+import {
+  evaluateInventoryAlertsForBusiness,
+  notifyInventoryAdjustment,
+} from '../services/notificationService';
+import type {
+  BusinessProfile,
+  InventoryMovementType,
+  NavigationTarget,
+  Product,
+} from '../types/models';
 import { formatCurrency, formatDateTime } from '../utils/formatters';
 
 interface InventoryPageProps {
   business: BusinessProfile;
   actorName: string;
+  focusedTarget?: NavigationTarget | null;
 }
 
-export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorName }) => {
+export const InventoryPage: React.FC<InventoryPageProps> = ({
+  business,
+  actorName,
+  focusedTarget,
+}) => {
   const { notify } = useToast();
   const [activeTab, setActiveTab] = useState<'catalog' | 'movements'>('catalog');
   const [search, setSearch] = useState('');
@@ -39,6 +53,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorNam
   const [stockModalProduct, setStockModalProduct] = useState<Product | null>(null);
   const [stockMode, setStockMode] = useState<'restock' | 'reduce'>('restock');
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
+  const handledNonceRef = useRef<number | null>(null);
 
   // Product form state
   const [formName, setFormName] = useState('');
@@ -161,6 +177,39 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorNam
     setAdjustReason(mode === 'restock' ? 'Supplier restock' : 'Stock count reduction');
   };
 
+  useEffect(() => {
+    if (!focusedTarget || focusedTarget.page !== 'inventory') return;
+    if (handledNonceRef.current === focusedTarget.nonce) return;
+
+    if (focusedTarget.stockFilter && !focusedTarget.productId) {
+      handledNonceRef.current = focusedTarget.nonce;
+      setActiveTab('catalog');
+      setStockFilter(focusedTarget.stockFilter);
+      return;
+    }
+
+    if (!focusedTarget.productId || products.length === 0) return;
+
+    const match = products.find((p) => p.id === focusedTarget.productId);
+    if (!match) return;
+
+    handledNonceRef.current = focusedTarget.nonce;
+    setActiveTab('catalog');
+    setCategoryFilter('all');
+    setStockFilter('all');
+    setSearch('');
+    setHighlightedProductId(match.id);
+
+    if (focusedTarget.mode === 'restock') {
+      openStockModal(match, 'restock');
+    }
+
+    const timer = setTimeout(() => {
+      setHighlightedProductId((curr) => (curr === match.id ? null : curr));
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [focusedTarget, products]);
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
@@ -212,6 +261,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorNam
         actorName,
       });
 
+      await evaluateInventoryAlertsForBusiness(business.id);
+
       notify(
         'success',
         editingProduct ? 'Product Updated' : 'Product Added',
@@ -243,6 +294,17 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorNam
         reason: adjustReason,
         actorName,
       });
+      const latestMovement = await db.inventoryMovements
+        .where('productId')
+        .equals(updated.id)
+        .filter((m) => m.businessId === business.id)
+        .reverse()
+        .sortBy('createdAt')
+        .then((rows) => rows[0]);
+      if (latestMovement) {
+        await notifyInventoryAdjustment(business.id, latestMovement);
+      }
+      await evaluateInventoryAlertsForBusiness(business.id);
       notify(
         'success',
         stockMode === 'restock' ? 'Stock Added' : 'Stock Reduced',
@@ -336,7 +398,10 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorNam
               type="button"
               onClick={async () => {
                 const count = await loadStarterProducts(business.id);
-                if (count > 0) notify('success', 'Starter Products Added', `Loaded ${count} products.`);
+                if (count > 0) {
+                  await evaluateInventoryAlertsForBusiness(business.id);
+                  notify('success', 'Starter Products Added', `Loaded ${count} products.`);
+                }
               }}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111B2E] px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#162238]"
             >
@@ -439,8 +504,16 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ business, actorNam
                   {filteredProducts.map((p) => {
                     const isOut = p.stockQuantity <= 0;
                     const isLow = !isOut && p.stockQuantity <= p.lowStockAlert;
+                    const isHighlighted = highlightedProductId === p.id;
                     return (
-                      <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-[#162238]/60">
+                      <tr
+                        key={p.id}
+                        className={`transition-colors ${
+                          isHighlighted
+                            ? 'bg-teal-50/90 dark:bg-teal-950/45'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-[#162238]/60'
+                        }`}
+                      >
                         <td className="px-4 py-3">
                           <div className="font-medium text-slate-900 dark:text-slate-100">{p.name}</div>
                           <div className="font-mono text-[11px] text-slate-400 dark:text-slate-500">

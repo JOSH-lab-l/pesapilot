@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  Bell,
+  Building2,
   ChevronDown,
   ChevronRight,
   Download,
@@ -12,17 +14,21 @@ import {
   Package,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   User,
   Wallet,
   X,
 } from 'lucide-react';
-import type { NavPage } from '../types/models';
+import type { NavPage, NavigationTarget } from '../types/models';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { NotificationCenter } from './NotificationCenter';
 
 interface LayoutProps {
   activePage: NavPage;
   onNavigate: (page: NavPage) => void;
+  onNavigateTarget: (target: Omit<NavigationTarget, 'nonce'>) => void;
+  businessId: string;
   businessName: string;
   userName: string;
   isAuthenticated: boolean;
@@ -58,6 +64,8 @@ function getInitials(nameOrEmail: string): string {
 export const Layout: React.FC<LayoutProps> = ({
   activePage,
   onNavigate,
+  onNavigateTarget,
+  businessId,
   businessName,
   userName,
   isAuthenticated,
@@ -107,6 +115,15 @@ export const Layout: React.FC<LayoutProps> = ({
     setAccountMenuOpen(false);
   };
 
+  const handleSettingsSectionClick = (
+    section: NavigationTarget['settingsSection']
+  ) => {
+    setMoreSheetOpen(false);
+    setAccountMenuOpen(false);
+    setMobileMenuOpen(false);
+    onNavigateTarget({ page: 'settings', settingsSection: section });
+  };
+
   const handleAccountProfileClick = () => {
     setMoreSheetOpen(false);
     setAccountMenuOpen(false);
@@ -114,13 +131,7 @@ export const Layout: React.FC<LayoutProps> = ({
       onOpenAuthModal();
       return;
     }
-    onNavigate('settings');
-    setTimeout(() => {
-      const target = document.getElementById('account-profile-section');
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }, 80);
+    onNavigateTarget({ page: 'settings', settingsSection: 'account-profile-section' });
   };
 
   const renderSidebarContent = () => (
@@ -266,12 +277,17 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <NotificationCenter
+              businessId={businessId}
+              onNavigateTarget={onNavigateTarget}
+            />
+
             {!isAuthenticated ? (
               <button
                 type="button"
                 onClick={onOpenAuthModal}
                 aria-label="Sign In"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F2544] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#16335c] transition-colors whitespace-nowrap shrink-0 dark:bg-teal-600 dark:hover:bg-teal-500"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0F2544] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#16335c] active:scale-95 transition-all whitespace-nowrap shrink-0 dark:bg-teal-600 dark:hover:bg-teal-500"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 <span>Sign In</span>
@@ -284,13 +300,13 @@ export const Layout: React.FC<LayoutProps> = ({
                   aria-expanded={accountMenuOpen}
                   aria-haspopup="menu"
                   aria-label="Open account menu"
-                  className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 pl-1.5 pr-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 transition-colors dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 pl-1.5 pr-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 active:scale-[0.98] transition-all dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800"
                 >
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#0F2544] text-[11px] font-bold text-white dark:bg-teal-600">
                     {avatarInitials}
                   </span>
-                  <span className="hidden max-w-[160px] truncate sm:inline">
-                    {authEmail || userName}
+                  <span className="hidden max-w-[150px] truncate sm:inline">
+                    {userName || authEmail}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                 </button>
@@ -298,35 +314,65 @@ export const Layout: React.FC<LayoutProps> = ({
                 {accountMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-[#111B2E]"
+                    className="animate-pp-dropdown absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-[#111B2E]"
                   >
-                    <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {userName}
-                      </p>
-                      {authEmail && (
-                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                          {authEmail}
-                        </p>
-                      )}
-                      <p className="mt-1 truncate text-[11px] text-teal-700 dark:text-teal-400">
-                        {authRoleLabel || 'Account'} · {businessName}
-                      </p>
+                    <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-3.5 dark:border-slate-800 dark:bg-[#0E1729]">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F2544] text-sm font-bold text-white dark:bg-teal-600">
+                          {avatarInitials}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {userName}
+                          </p>
+                          {authEmail && (
+                            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                              {authEmail}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-[11px] dark:border-slate-700/80 dark:bg-[#111B2E]">
+                        <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                          {businessName}
+                        </span>
+                        <span className="shrink-0 font-semibold text-teal-700 dark:text-teal-400">
+                          {authRoleLabel || 'Account'}
+                        </span>
+                      </div>
                     </div>
                     <div className="p-1.5 space-y-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleSettingsSectionClick('business-profile-section')}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Building2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                        <span>Business Profile</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleSettingsSectionClick('notifications-section')}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Bell className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                        <span>Alerts & Sounds</span>
+                      </button>
                       <button
                         type="button"
                         role="menuitem"
                         onClick={handleAccountProfileClick}
                         className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
-                        <User className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-                        <span>Account & Profile</span>
+                        <ShieldCheck className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                        <span>Account & Security</span>
                       </button>
                       <button
                         type="button"
                         role="menuitem"
-                        onClick={() => handleNavClick('settings')}
+                        onClick={() => handleSettingsSectionClick('appearance-section')}
                         className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         <Settings className="h-4 w-4 text-slate-500 dark:text-slate-400" />
@@ -467,7 +513,7 @@ export const Layout: React.FC<LayoutProps> = ({
             className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
             onClick={() => setMoreSheetOpen(false)}
           />
-          <div className="relative z-10 max-h-[82vh] overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white pb-safe shadow-2xl dark:border-slate-800 dark:bg-[#111B2E]">
+          <div className="animate-pp-sheet relative z-10 max-h-[84vh] overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white pb-safe shadow-2xl dark:border-slate-800 dark:bg-[#111B2E]">
             <div className="mx-auto mt-2.5 mb-1 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
 
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3 dark:border-slate-800">
@@ -477,11 +523,11 @@ export const Layout: React.FC<LayoutProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {isAuthenticated ? authEmail || userName : businessName}
+                    {isAuthenticated ? userName : businessName}
                   </p>
                   <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                     {isAuthenticated
-                      ? authRoleLabel || `${businessName} · ${userName}`
+                      ? `${authEmail || businessName} · ${authRoleLabel || 'Member'}`
                       : `Guest workspace · ${userName}`}
                   </p>
                 </div>
@@ -497,10 +543,12 @@ export const Layout: React.FC<LayoutProps> = ({
             </div>
 
             <div className="p-3 space-y-1">
+              <p className="px-3.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Operations
+              </p>
               {[
                 { id: 'expenses' as NavPage, label: 'Expenses', desc: 'Track spending & bills', icon: Wallet },
                 { id: 'reports' as NavPage, label: 'Reports', desc: 'Sales, P&L & valuation', icon: BarChart3 },
-                { id: 'settings' as NavPage, label: 'Settings', desc: 'Business details & theme', icon: Settings },
               ].map((item) => {
                 const Icon = item.icon;
                 const active = activePage === item.id;
@@ -509,7 +557,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => handleNavClick(item.id)}
-                    className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors ${
+                    className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-all active:scale-[0.99] ${
                       active
                         ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
                         : 'text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800/80'
@@ -537,20 +585,62 @@ export const Layout: React.FC<LayoutProps> = ({
                 );
               })}
 
+              <p className="px-3.5 pt-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Workspace & Account
+              </p>
+
+              <button
+                type="button"
+                onClick={() => handleSettingsSectionClick('business-profile-section')}
+                className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-slate-800 hover:bg-slate-100 active:scale-[0.99] transition-all dark:text-slate-100 dark:hover:bg-slate-800/80"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    <Building2 className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">Business Profile</p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {businessName} · Currency & receipt info
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSettingsSectionClick('notifications-section')}
+                className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-slate-800 hover:bg-slate-100 active:scale-[0.99] transition-all dark:text-slate-100 dark:hover:bg-slate-800/80"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    <Settings className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">Settings</p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      Theme, alert chimes & preferences
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
+              </button>
+
               <button
                 type="button"
                 onClick={handleAccountProfileClick}
-                className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-slate-800 hover:bg-slate-100 transition-colors dark:text-slate-100 dark:hover:bg-slate-800/80"
+                className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-slate-800 hover:bg-slate-100 active:scale-[0.99] transition-all dark:text-slate-100 dark:hover:bg-slate-800/80"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     <User className="h-4 w-4" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold">Account / Profile</p>
+                    <p className="text-sm font-semibold">Account & Security</p>
                     <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                       {isAuthenticated
-                        ? authEmail || 'Manage operator details'
+                        ? `${authEmail || userName} · ${authRoleLabel || 'Account'}`
                         : 'Sign in to access your account'}
                     </p>
                   </div>

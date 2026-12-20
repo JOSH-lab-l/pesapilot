@@ -12,6 +12,10 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { useToast } from '../components/ToastProvider';
 import { db } from '../db/database';
 import { recordSaleOffline, type RecordedSaleResult } from '../db/operations';
+import {
+  evaluateInventoryAlertsForBusiness,
+  notifySaleCompleted,
+} from '../services/notificationService';
 import type {
   BusinessProfile,
   CartItem,
@@ -205,6 +209,9 @@ export const PosPage: React.FC<PosPageProps> = ({
       setPaymentMethod('cash');
       setPaymentStatus('paid');
       setCompletedSale(result);
+      const soldItemCount = result.items.reduce((sum, it) => sum + it.quantity, 0);
+      await notifySaleCompleted(business.id, result.sale, soldItemCount, business.currency);
+      await evaluateInventoryAlertsForBusiness(business.id);
       notify(
         'success',
         'Sale Recorded',

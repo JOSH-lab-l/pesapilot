@@ -20,8 +20,10 @@ import {
   signOutUser,
   type AuthMode,
 } from './services/authService';
+import { evaluateInventoryAlertsForBusiness } from './services/notificationService';
 import { runSyncCycle } from './services/syncEngine';
-import type { NavPage } from './types/models';
+import type { NavPage, NavigationTarget } from './types/models';
+import { installAudioUnlockListeners } from './utils/sound';
 
 function detectInitialAuthRoute(): { open: boolean; mode: AuthMode } {
   if (typeof window === 'undefined') return { open: false, mode: 'signin' };
@@ -44,6 +46,7 @@ function PesaPilotShell() {
   const isOnline = useNetworkStatus();
   const [ready, setReady] = useState(false);
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
+  const [navTarget, setNavTarget] = useState<NavigationTarget | null>(null);
 
   const initialRoute = detectInitialAuthRoute();
   const [authViewOpen, setAuthViewOpen] = useState(initialRoute.open);
@@ -55,13 +58,21 @@ function PesaPilotShell() {
   const isOnlineRef = useRef(isOnline);
   const wasOnlineRef = useRef(isOnline);
   const lastResolvedUserIdRef = useRef<string | null>(null);
+  const lastEvaluatedBizRef = useRef<string | null>(null);
 
   useEffect(() => {
     isOnlineRef.current = isOnline;
   }, [isOnline]);
 
   useEffect(() => {
+    const cleanup = installAudioUnlockListeners();
     ensureDatabaseInitialized().then(() => setReady(true));
+    return cleanup;
+  }, []);
+
+  const handleNavigateTarget = useCallback((target: Omit<NavigationTarget, 'nonce'>) => {
+    setActivePage(target.page);
+    setNavTarget({ ...target, nonce: Date.now() });
   }, []);
 
   const clearAuthQueryParam = useCallback(() => {
@@ -194,6 +205,17 @@ function PesaPilotShell() {
     [settings?.activeBusinessId]
   );
 
+  // One-time silent startup evaluation for active business so pre-existing low/out
+  // products appear in the notification bell without spamming sound or duplicates.
+  useEffect(() => {
+    if (!ready || !business?.id) return;
+    if (lastEvaluatedBizRef.current === business.id) return;
+    lastEvaluatedBizRef.current = business.id;
+    evaluateInventoryAlertsForBusiness(business.id, { suppressSound: true }).catch(() => {
+      // Non-blocking startup alert check
+    });
+  }, [ready, business?.id]);
+
   const queueState = useLiveQuery(
     async () => {
       const all = await db.syncQueue.toArray();
@@ -304,16 +326,25 @@ function PesaPilotShell() {
 
   if (!ready || !business || !settings) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#0B1220]">
-        <div className="text-center space-y-2">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#0F2544] font-display text-lg font-bold text-white dark:bg-teal-600">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-6 dark:bg-[#0B1220]">
+        <div className="text-center space-y-4">
+          <div className="relative mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0F2544] font-display text-2xl font-bold text-white shadow-lg dark:bg-teal-600">
             P
+            <span className="absolute -inset-1 rounded-2xl border border-teal-500/30 animate-pulse" />
           </div>
-          <p className="font-display text-sm font-semibold text-[#0F2544] dark:text-slate-100">
-            Loading PesaPilot...
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Opening offline IndexedDB workspace
+          <div className="space-y-1">
+            <p className="font-display text-lg font-bold tracking-tight text-[#0F2544] dark:text-slate-100">
+              PesaPilot
+            </p>
+            <p className="text-xs font-medium text-teal-700 dark:text-teal-400">
+              Your Business. Under Control.
+            </p>
+          </div>
+          <div className="mx-auto h-1 w-32 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-teal-600 dark:bg-teal-400" />
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Loading offline workspace...
           </p>
         </div>
       </div>
@@ -342,6 +373,8 @@ function PesaPilotShell() {
     <Layout
       activePage={activePage}
       onNavigate={setActivePage}
+      onNavigateTarget={handleNavigateTarget}
+      businessId={business.id}
       businessName={business.name}
       userName={settings.userProfile.name}
       isAuthenticated={!authResolved || isAuthenticated}
@@ -353,43 +386,58 @@ function PesaPilotShell() {
       authRoleLabel={isAuthenticated ? authRoleLabel : null}
       onSignOut={handleSignOut}
     >
-      {activePage === 'dashboard' && (
-        <DashboardPage
-          business={business}
-          receiptFooter={settings.preferences.receiptFooter}
-          onNavigate={setActivePage}
-        />
-      )}
-      {activePage === 'inventory' && (
-        <InventoryPage business={business} actorName={settings.userProfile.name} />
-      )}
-      {activePage === 'pos' && (
-        <PosPage
-          business={business}
-          cashierName={settings.userProfile.name}
-          receiptFooter={settings.preferences.receiptFooter}
-          showOutOfStock={settings.preferences.showOutOfStockInPos}
-        />
-      )}
-      {activePage === 'sales' && (
-        <SalesPage
-          business={business}
-          receiptFooter={settings.preferences.receiptFooter}
-        />
-      )}
-      {activePage === 'expenses' && (
-        <ExpensesPage business={business} actorName={settings.userProfile.name} />
-      )}
-      {activePage === 'reports' && <ReportsPage business={business} />}
-      {activePage === 'settings' && (
-        <SettingsPage
-          business={business}
-          settings={settings}
-          themePreference={themePreference}
-          resolvedTheme={resolvedTheme}
-          onThemeChange={setTheme}
-        />
-      )}
+      <div key={activePage} className="animate-pp-fade">
+        {activePage === 'dashboard' && (
+          <DashboardPage
+            business={business}
+            userName={settings.userProfile.name}
+            receiptFooter={settings.preferences.receiptFooter}
+            onNavigate={setActivePage}
+            onNavigateTarget={handleNavigateTarget}
+          />
+        )}
+        {activePage === 'inventory' && (
+          <InventoryPage
+            business={business}
+            actorName={settings.userProfile.name}
+            focusedTarget={navTarget?.page === 'inventory' ? navTarget : null}
+          />
+        )}
+        {activePage === 'pos' && (
+          <PosPage
+            business={business}
+            cashierName={settings.userProfile.name}
+            receiptFooter={settings.preferences.receiptFooter}
+            showOutOfStock={settings.preferences.showOutOfStockInPos}
+          />
+        )}
+        {activePage === 'sales' && (
+          <SalesPage
+            business={business}
+            receiptFooter={settings.preferences.receiptFooter}
+          />
+        )}
+        {activePage === 'expenses' && (
+          <ExpensesPage business={business} actorName={settings.userProfile.name} />
+        )}
+        {activePage === 'reports' && <ReportsPage business={business} />}
+        {activePage === 'settings' && (
+          <SettingsPage
+            business={business}
+            settings={settings}
+            themePreference={themePreference}
+            resolvedTheme={resolvedTheme}
+            onThemeChange={setTheme}
+            authEmail={authEmail}
+            authRoleLabel={isAuthenticated ? authRoleLabel : null}
+            isAuthenticated={isAuthenticated}
+            focusSection={
+              navTarget?.page === 'settings' ? navTarget.settingsSection ?? null : null
+            }
+            focusNonce={navTarget?.page === 'settings' ? navTarget.nonce : 0}
+          />
+        )}
+      </div>
     </Layout>
   );
 }

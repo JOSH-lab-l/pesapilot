@@ -9,10 +9,10 @@ interface DateRangeControlProps {
 
 const PRESETS: { id: DateRangeFilter['preset']; label: string }[] = [
   { id: 'today', label: 'Today' },
-  { id: '7d', label: '7 Days' },
-  { id: '30d', label: '30 Days' },
-  { id: 'month', label: 'This Month' },
-  { id: 'all', label: 'All Time' },
+  { id: '7d', label: '7D' },
+  { id: '30d', label: '30D' },
+  { id: 'month', label: 'Month' },
+  { id: 'all', label: 'All' },
   { id: 'custom', label: 'Custom' },
 ];
 
@@ -27,8 +27,8 @@ export const DateRangeControl: React.FC<DateRangeControlProps> = ({ value, onCha
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-700 dark:bg-[#0E1729]">
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-700/80 dark:bg-[#0E1729]">
         {PRESETS.map((p) => {
           const active = value.preset === p.id;
           return (
@@ -36,7 +36,8 @@ export const DateRangeControl: React.FC<DateRangeControlProps> = ({ value, onCha
               key={p.id}
               type="button"
               onClick={() => handlePreset(p.id)}
-              className={`whitespace-nowrap shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${
+              aria-pressed={active}
+              className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-all sm:px-3 sm:text-xs ${
                 active
                   ? 'bg-white text-[#0F2544] shadow-xs dark:bg-[#1E2E4A] dark:text-teal-300'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'

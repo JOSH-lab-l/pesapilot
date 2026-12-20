@@ -16,6 +16,10 @@ import type {
   SyncQueueItem,
 } from '../types/models';
 import { generateId } from '../utils/formatters';
+import {
+  evaluateInventoryAlertsForBusiness,
+  notifySyncConflict,
+} from './notificationService';
 
 export interface SyncRunResult {
   mode: 'local_only' | 'supabase';
@@ -596,6 +600,11 @@ export async function runSyncCycle(options?: {
             ? `Stock conflict preserved in queue (not discarded): ${msg}`
             : msg
         );
+        if (isConflict) {
+          notifySyncConflict(item.businessId, item.operationId, item.entityType, msg).catch(() => {
+            // Never interrupt sync loop if local notification insert fails
+          });
+        }
         failedCount++;
       }
     }
@@ -861,6 +870,10 @@ export async function pullFromSupabase(businessId: string): Promise<{
       }
     }
   );
+
+  await evaluateInventoryAlertsForBusiness(businessId, { suppressSound: true }).catch(() => {
+    // Best-effort alert check after pulling cloud products
+  });
 
   return {
     pulledCount,

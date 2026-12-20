@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  AppNotification,
   AppSettings,
   BusinessProfile,
   Category,
@@ -8,6 +9,7 @@ import type {
   Product,
   Sale,
   SaleItem,
+  StockAlertState,
   SyncLog,
   SyncQueueItem,
 } from '../types/models';
@@ -24,6 +26,8 @@ export class PesaPilotDatabase extends Dexie {
   syncQueue!: Table<SyncQueueItem, number>;
   syncLogs!: Table<SyncLog, string>;
   settings!: Table<AppSettings, string>;
+  notifications!: Table<AppNotification, string>;
+  stockAlertStates!: Table<StockAlertState, string>;
 
   constructor() {
     super('pesapilot_db');
@@ -38,6 +42,20 @@ export class PesaPilotDatabase extends Dexie {
       syncQueue: '++id, operationId, businessId, entityType, entityId, status, createdAt',
       syncLogs: 'id, operationId, entityType, status, timestamp',
       settings: 'id',
+    });
+    this.version(2).stores({
+      businesses: 'id, name, updatedAt, syncStatus',
+      categories: 'id, businessId, type, name, deletedAt, syncStatus',
+      products: 'id, businessId, sku, name, categoryId, stockQuantity, deletedAt, syncStatus',
+      inventoryMovements: 'id, businessId, productId, type, referenceId, createdAt, syncStatus',
+      sales: 'id, businessId, receiptNumber, idempotencyKey, paymentMethod, paymentStatus, createdAt, syncStatus',
+      saleItems: 'id, saleId, businessId, productId, createdAt',
+      expenses: 'id, businessId, categoryId, expenseDate, deletedAt, createdAt, syncStatus',
+      syncQueue: '++id, operationId, businessId, entityType, entityId, status, createdAt',
+      syncLogs: 'id, operationId, entityType, status, timestamp',
+      settings: 'id',
+      notifications: 'id, businessId, type, severity, read, eventKey, productId, createdAt',
+      stockAlertStates: 'key, businessId, productId, status',
     });
   }
 }
@@ -114,6 +132,13 @@ export async function ensureDatabaseInitialized(): Promise<void> {
           showOutOfStockInPos: true,
           compactTables: false,
           theme: 'system',
+          notifications: {
+            lowStockAlerts: true,
+            outOfStockAlerts: true,
+            saleNotifications: true,
+            syncWarnings: true,
+            soundEnabled: true,
+          },
         },
         lastSyncedAt: null,
         lastSyncError: null,
@@ -319,6 +344,8 @@ export async function clearAllLocalData(): Promise<void> {
       db.expenses,
       db.syncQueue,
       db.syncLogs,
+      db.notifications,
+      db.stockAlertStates,
     ],
     async () => {
       await Promise.all([
@@ -329,28 +356,42 @@ export async function clearAllLocalData(): Promise<void> {
         db.expenses.clear(),
         db.syncQueue.clear(),
         db.syncLogs.clear(),
+        db.notifications.clear(),
+        db.stockAlertStates.clear(),
       ]);
     }
   );
 }
 
 export async function exportLocalBackup(): Promise<string> {
-  const [businesses, categories, products, inventoryMovements, sales, saleItems, expenses, settings] =
-    await Promise.all([
-      db.businesses.toArray(),
-      db.categories.toArray(),
-      db.products.toArray(),
-      db.inventoryMovements.toArray(),
-      db.sales.toArray(),
-      db.saleItems.toArray(),
-      db.expenses.toArray(),
-      db.settings.toArray(),
-    ]);
+  const [
+    businesses,
+    categories,
+    products,
+    inventoryMovements,
+    sales,
+    saleItems,
+    expenses,
+    settings,
+    notifications,
+    stockAlertStates,
+  ] = await Promise.all([
+    db.businesses.toArray(),
+    db.categories.toArray(),
+    db.products.toArray(),
+    db.inventoryMovements.toArray(),
+    db.sales.toArray(),
+    db.saleItems.toArray(),
+    db.expenses.toArray(),
+    db.settings.toArray(),
+    db.notifications.toArray(),
+    db.stockAlertStates.toArray(),
+  ]);
 
   return JSON.stringify(
     {
       app: 'PesaPilot',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       data: {
         businesses,
@@ -361,6 +402,8 @@ export async function exportLocalBackup(): Promise<string> {
         saleItems,
         expenses,
         settings,
+        notifications,
+        stockAlertStates,
       },
     },
     null,
@@ -385,6 +428,8 @@ export async function importLocalBackup(jsonText: string): Promise<void> {
       db.saleItems,
       db.expenses,
       db.settings,
+      db.notifications,
+      db.stockAlertStates,
     ],
     async () => {
       if (Array.isArray(d.businesses)) await db.businesses.bulkPut(d.businesses);
@@ -395,6 +440,8 @@ export async function importLocalBackup(jsonText: string): Promise<void> {
       if (Array.isArray(d.saleItems)) await db.saleItems.bulkPut(d.saleItems);
       if (Array.isArray(d.expenses)) await db.expenses.bulkPut(d.expenses);
       if (Array.isArray(d.settings)) await db.settings.bulkPut(d.settings);
+      if (Array.isArray(d.notifications)) await db.notifications.bulkPut(d.notifications);
+      if (Array.isArray(d.stockAlertStates)) await db.stockAlertStates.bulkPut(d.stockAlertStates);
     }
   );
 }

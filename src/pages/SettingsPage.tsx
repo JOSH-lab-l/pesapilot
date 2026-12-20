@@ -1,19 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Monitor, Moon, Save, Sun } from 'lucide-react';
+import { Bell, Check, Monitor, Moon, Save, ShieldCheck, Sun, Volume2 } from 'lucide-react';
 import { useToast } from '../components/ToastProvider';
 import {
   saveBusinessProfileOffline,
   saveUserAndPreferencesOffline,
 } from '../db/operations';
+import { resolveNotificationPreferences } from '../services/notificationService';
 import type {
   AppPreferences,
   AppSettings,
   BusinessProfile,
   CurrencyCode,
+  NavigationTarget,
+  NotificationPreferences,
   ThemePreference,
   UserProfile,
 } from '../types/models';
 import { CURRENCY_CONFIG } from '../utils/formatters';
+import { playAlertSound, unlockAudio, type AlertSoundKind } from '../utils/sound';
 
 interface SettingsPageProps {
   business: BusinessProfile;
@@ -21,6 +25,11 @@ interface SettingsPageProps {
   themePreference: ThemePreference;
   resolvedTheme: 'light' | 'dark';
   onThemeChange: (next: ThemePreference) => Promise<void>;
+  authEmail?: string | null;
+  authRoleLabel?: string | null;
+  isAuthenticated?: boolean;
+  focusSection?: NavigationTarget['settingsSection'] | null;
+  focusNonce?: number;
 }
 
 const THEME_OPTIONS: {
@@ -61,6 +70,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   themePreference,
   resolvedTheme,
   onThemeChange,
+  authEmail,
+  authRoleLabel,
+  isAuthenticated,
+  focusSection,
+  focusNonce,
 }) => {
   const { notify } = useToast();
 
@@ -84,6 +98,53 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     settings.preferences.showOutOfStockInPos
   );
   const [receiptFooter, setReceiptFooter] = useState(settings.preferences.receiptFooter);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
+    resolveNotificationPreferences(settings.preferences.notifications)
+  );
+
+  useEffect(() => {
+    setNotifPrefs(resolveNotificationPreferences(settings.preferences.notifications));
+  }, [settings.preferences.notifications]);
+
+  useEffect(() => {
+    if (!focusSection || !focusNonce) return;
+    const timer = setTimeout(() => {
+      const target = document.getElementById(focusSection);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [focusSection, focusNonce]);
+
+  const handleToggleNotificationPref = async (key: keyof NotificationPreferences) => {
+    const next: NotificationPreferences = {
+      ...notifPrefs,
+      [key]: !notifPrefs[key],
+    };
+    setNotifPrefs(next);
+    try {
+      await saveUserAndPreferencesOffline(settings.userProfile, {
+        ...settings.preferences,
+        autoSync: true,
+        theme: themePreference,
+        notifications: next,
+      });
+      if (key === 'soundEnabled' && next.soundEnabled) {
+        unlockAudio();
+      }
+    } catch (err) {
+      notify('error', 'Save Failed', err instanceof Error ? err.message : 'Unable to save preference.');
+    }
+  };
+
+  const handlePreviewSound = (kind: AlertSoundKind, label: string) => {
+    unlockAudio();
+    const played = playAlertSound(kind, { force: true });
+    if (!played) {
+      notify('info', 'Audio Unavailable', `Unable to play ${label} on this browser or device.`);
+    }
+  };
 
   useEffect(() => {
     setBizName(business.name);
@@ -145,6 +206,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         showOutOfStockInPos,
         compactTables: settings.preferences.compactTables,
         theme: themePreference,
+        notifications: notifPrefs,
       };
       await saveUserAndPreferencesOffline(profile, prefs);
       notify('success', 'Preferences Saved', 'User profile and app preferences updated.');
@@ -156,7 +218,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Appearance & Theme */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 dark:border-slate-800 dark:bg-[#111B2E]">
+      <section
+        id="appearance-section"
+        className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 dark:border-slate-800 dark:bg-[#111B2E]"
+      >
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">
@@ -224,10 +289,127 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       </section>
 
+      {/* Notifications & Sound Alerts */}
+      <section
+        id="notifications-section"
+        className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 dark:border-slate-800 dark:bg-[#111B2E]"
+      >
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-400">
+            <Bell className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">
+              Notifications & Alert Sounds
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Control in-app business alerts and lightweight Web Audio chimes. Cloud sync continues automatically in the background.
+            </p>
+          </div>
+        </div>
+
+        <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 dark:divide-slate-800 dark:border-slate-800">
+          {(
+            [
+              {
+                key: 'lowStockAlerts' as const,
+                title: 'Low-stock alerts',
+                desc: 'Alert when a product reaches or falls below its minimum threshold.',
+              },
+              {
+                key: 'outOfStockAlerts' as const,
+                title: 'Out-of-stock alerts',
+                desc: 'High-priority notice with a Restock shortcut when stock hits zero.',
+              },
+              {
+                key: 'saleNotifications' as const,
+                title: 'Sale notifications',
+                desc: 'Record completed POS sales in the notification bell.',
+              },
+              {
+                key: 'syncWarnings' as const,
+                title: 'Synchronization warnings',
+                desc: 'Surface server stock conflicts so nothing is silently lost.',
+              },
+              {
+                key: 'soundEnabled' as const,
+                title: 'Notification sounds',
+                desc: 'Play short synthesized chimes on new alerts after user interaction.',
+              },
+            ]
+          ).map((item) => {
+            const enabled = notifPrefs[item.key];
+            return (
+              <div
+                key={item.key}
+                className="flex items-center justify-between gap-4 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{item.desc}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  aria-label={item.title}
+                  onClick={() => handleToggleNotificationPref(item.key)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                    enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                      enabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="space-y-2">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+            <Volume2 className="h-3.5 w-3.5" />
+            Preview alert chimes
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handlePreviewSound('low_stock', 'Low-Stock Chime')}
+              className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 active:scale-[0.98] transition-all dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/70"
+            >
+              Low-Stock Chime
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePreviewSound('out_of_stock', 'Out-of-Stock Alert')}
+              className="rounded-lg border border-red-200 bg-red-50/80 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 active:scale-[0.98] transition-all dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
+            >
+              Out-of-Stock Alert
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePreviewSound('sale', 'Sale Chime')}
+              className="rounded-lg border border-teal-200 bg-teal-50/80 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 active:scale-[0.98] transition-all dark:border-teal-900/60 dark:bg-teal-950/40 dark:text-teal-300 dark:hover:bg-teal-950/70"
+            >
+              Sale Chime
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+            Note: Alerts work inside the open app offline and online (background OS push notifications are not enabled).
+          </p>
+        </div>
+      </section>
+
       {/* Business Profile & Currency */}
       <form
+        id="business-profile-section"
         onSubmit={handleSaveBusiness}
-        className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 dark:border-slate-800 dark:bg-[#111B2E]"
+        className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 dark:border-slate-800 dark:bg-[#111B2E]"
       >
         <div>
           <h2 className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">
@@ -366,11 +548,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       >
         <div>
           <h2 className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">
-            User Profile & Preferences
+            Account, Security & Preferences
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Configure operator identity and POS behavior.
+            Operator identity, active workspace role, and POS behavior.
           </p>
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-[#0E1729]">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+            <div>
+              <p className="font-semibold text-slate-900 dark:text-slate-100">
+                {isAuthenticated ? authEmail || 'Signed in' : 'Local Offline Mode'}
+              </p>
+              <p className="text-slate-500 dark:text-slate-400">
+                Workspace: {business.name} · Role:{' '}
+                {isAuthenticated ? authRoleLabel || userRole : `${userRole} (local)`}
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex w-fit items-center rounded-md bg-white px-2.5 py-1 text-[11px] font-medium text-teal-700 border border-slate-200 dark:border-slate-700 dark:bg-[#111B2E] dark:text-teal-400">
+            Auto-sync active when signed in
+          </span>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

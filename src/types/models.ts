@@ -199,12 +199,82 @@ export interface UserProfile {
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
+export type NotificationType =
+  | 'low_stock'
+  | 'out_of_stock'
+  | 'sale_completed'
+  | 'inventory_adjustment'
+  | 'sync_conflict';
+
+export type NotificationSeverity = 'info' | 'warning' | 'critical' | 'success';
+
+export type StockAlertStatus = 'normal' | 'low' | 'out';
+
+export interface NotificationPreferences {
+  lowStockAlerts: boolean;
+  outOfStockAlerts: boolean;
+  saleNotifications: boolean;
+  syncWarnings: boolean;
+  soundEnabled: boolean;
+}
+
+export interface NotificationAction {
+  label: string;
+  page: NavPage;
+  productId?: string;
+  mode?: 'view' | 'restock';
+  stockFilter?: 'all' | 'in_stock' | 'low' | 'out';
+  settingsSection?: 'appearance-section' | 'notifications-section' | 'business-profile-section' | 'account-profile-section';
+}
+
+export interface AppNotification {
+  id: string;
+  businessId: string;
+  businessName: string;
+  type: NotificationType;
+  severity: NotificationSeverity;
+  title: string;
+  message: string;
+  /** Stable deduplication key scoped per business to prevent duplicate alerts */
+  eventKey: string;
+  productId?: string;
+  productName?: string;
+  currentStock?: number;
+  minStock?: number;
+  unit?: string;
+  read: boolean;
+  createdAt: string;
+  readAt: string | null;
+  action?: NotificationAction;
+}
+
+export interface StockAlertState {
+  /** Composite key: `${businessId}:${productId}` */
+  key: string;
+  businessId: string;
+  productId: string;
+  status: StockAlertStatus;
+  lastStock: number;
+  lastThreshold: number;
+  updatedAt: string;
+}
+
+export interface NavigationTarget {
+  page: NavPage;
+  productId?: string;
+  mode?: 'view' | 'restock';
+  stockFilter?: 'all' | 'in_stock' | 'low' | 'out';
+  settingsSection?: 'appearance-section' | 'notifications-section' | 'business-profile-section' | 'account-profile-section';
+  nonce: number;
+}
+
 export interface AppPreferences {
   autoSync: boolean;
   receiptFooter: string;
   showOutOfStockInPos: boolean;
   compactTables: boolean;
   theme?: ThemePreference;
+  notifications?: NotificationPreferences;
 }
 
 export interface AppSettings {
