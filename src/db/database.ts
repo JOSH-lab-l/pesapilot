@@ -119,6 +119,14 @@ export async function ensureDatabaseInitialized(): Promise<void> {
         cloudUserId: null,
         cloudEmail: null,
       });
+    } else if (existingSettings.preferences.autoSync !== true) {
+      await db.settings.put({
+        ...existingSettings,
+        preferences: {
+          ...existingSettings.preferences,
+          autoSync: true,
+        },
+      });
     }
 
     const categoryCount = await db.categories.count();

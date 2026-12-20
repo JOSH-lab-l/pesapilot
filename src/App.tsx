@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Layout } from './components/Layout';
-import { SyncStatusModal } from './components/SyncStatusModal';
 import { ToastProvider, useToast } from './components/ToastProvider';
 import { DEFAULT_BUSINESS_ID, db, ensureDatabaseInitialized } from './db/database';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
@@ -44,8 +43,6 @@ function PesaPilotShell() {
   const isOnline = useNetworkStatus();
   const [ready, setReady] = useState(false);
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   const initialRoute = detectInitialAuthRoute();
   const [authViewOpen, setAuthViewOpen] = useState(initialRoute.open);
@@ -55,6 +52,7 @@ function PesaPilotShell() {
   const [authEmail, setAuthEmail] = useState<string | null>(null);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const isOnlineRef = useRef(isOnline);
+  const wasOnlineRef = useRef(isOnline);
   const lastResolvedUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -96,6 +94,9 @@ function PesaPilotShell() {
               'Business Workspace Ready',
               `Created ${result.businessName} with Owner access.`
             );
+          }
+          if (isOnlineRef.current) {
+            runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
           }
         } catch (err) {
           notify(
@@ -168,7 +169,7 @@ function PesaPilotShell() {
           }
         }
         if (isOnlineRef.current) {
-          runSyncCycle({ manual: false });
+          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
         }
       } else {
         lastResolvedUserIdRef.current = null;
@@ -191,37 +192,36 @@ function PesaPilotShell() {
     [settings?.activeBusinessId]
   );
 
-  const queueCounts = useLiveQuery(
+  const queueState = useLiveQuery(
     async () => {
       const all = await db.syncQueue.toArray();
-      return {
-        pending: all.filter((i) => i.status === 'pending' || i.status === 'syncing').length,
-        failed: all.filter((i) => i.status === 'failed').length,
-      };
+      let pending = 0;
+      let failed = 0;
+      let maxPendingId = 0;
+      for (const item of all) {
+        if (item.status === 'pending' || item.status === 'syncing') {
+          pending++;
+          if ((item.id ?? 0) > maxPendingId) maxPendingId = item.id ?? 0;
+        } else if (item.status === 'failed') {
+          failed++;
+        }
+      }
+      return { pending, failed, maxPendingId };
     },
     [],
-    { pending: 0, failed: 0 }
+    { pending: 0, failed: 0, maxPendingId: 0 }
   );
 
-  const triggerSync = useCallback(
-    async (opts?: { forceRetryFailed?: boolean; manual?: boolean }) => {
-      setIsSyncing(true);
-      try {
-        const result = await runSyncCycle(opts);
-        if (opts?.manual) {
-          if (result.mode === 'local_only') {
-            notify('info', 'Local-Only Mode', result.message);
-          } else if (result.failedCount > 0) {
-            notify('error', 'Sync Completed With Errors', result.message);
-          } else {
-            notify('success', 'Synchronization', result.message);
-          }
-        }
-      } finally {
-        setIsSyncing(false);
-      }
+  const runBackgroundSync = useCallback(
+    async (opts?: { forceRetryFailed?: boolean; retryRecoverableOnly?: boolean }) => {
+      if (!isOnlineRef.current || !isAuthenticated) return;
+      await runSyncCycle({
+        manual: false,
+        forceRetryFailed: opts?.forceRetryFailed,
+        retryRecoverableOnly: opts?.retryRecoverableOnly,
+      });
     },
-    [notify]
+    [isAuthenticated]
   );
 
   const handleAuthComplete = useCallback(async () => {
@@ -231,9 +231,9 @@ function PesaPilotShell() {
     setActivePage('dashboard');
     clearAuthQueryParam();
     if (isOnlineRef.current) {
-      await triggerSync({ manual: false, forceRetryFailed: true });
+      await runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
     }
-  }, [syncWorkspaceForSession, clearAuthQueryParam, triggerSync]);
+  }, [syncWorkspaceForSession, clearAuthQueryParam]);
 
   const handleSignOut = useCallback(async () => {
     await signOutUser();
@@ -244,42 +244,61 @@ function PesaPilotShell() {
     notify('info', 'Signed Out', 'Local workspace data remains available offline.');
   }, [notify]);
 
-  // Automatic synchronization when internet connectivity returns
+  // Automatically synchronize when connectivity returns (offline -> online)
   useEffect(() => {
-    if (!ready || !isOnline) return;
-    if (settings?.preferences.autoSync === false) return;
-    if (queueCounts.pending === 0 && queueCounts.failed === 0) return;
+    const reconnected = !wasOnlineRef.current && isOnline;
+    wasOnlineRef.current = isOnline;
+    if (!ready || !isOnline || !isAuthenticated) return;
+    if (reconnected) {
+      runBackgroundSync({ forceRetryFailed: true, retryRecoverableOnly: true });
+    }
+  }, [ready, isOnline, isAuthenticated, runBackgroundSync]);
+
+  // Automatically synchronize shortly after local transactions and data changes commit
+  useEffect(() => {
+    if (!ready || !isOnline || !isAuthenticated) return;
+    if (queueState.pending === 0 && queueState.failed === 0) return;
 
     const timer = setTimeout(() => {
-      triggerSync({ manual: false });
-    }, 1200);
+      runBackgroundSync();
+    }, queueState.pending > 0 ? 600 : 1500);
     return () => clearTimeout(timer);
   }, [
     ready,
     isOnline,
-    settings?.preferences.autoSync,
-    queueCounts.pending,
-    queueCounts.failed,
-    triggerSync,
+    isAuthenticated,
+    queueState.pending,
+    queueState.failed,
+    queueState.maxPendingId,
+    runBackgroundSync,
   ]);
 
-  // Periodic background retry check every 45s while online
+  // Periodic background synchronization & retry check while active and online (every 30s)
   useEffect(() => {
-    if (!ready || !isOnline || settings?.preferences.autoSync === false) return;
+    if (!ready || !isOnline || !isAuthenticated) return;
     const interval = setInterval(() => {
-      if (queueCounts.pending > 0 || queueCounts.failed > 0) {
-        triggerSync({ manual: false });
+      if (document.visibilityState === 'visible') {
+        runBackgroundSync();
       }
-    }, 45_000);
+    }, 30_000);
     return () => clearInterval(interval);
-  }, [
-    ready,
-    isOnline,
-    settings?.preferences.autoSync,
-    queueCounts.pending,
-    queueCounts.failed,
-    triggerSync,
-  ]);
+  }, [ready, isOnline, isAuthenticated, runBackgroundSync]);
+
+  // Synchronize automatically when the user returns to the app tab/window
+  useEffect(() => {
+    if (!ready || !isOnline || !isAuthenticated) return;
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible' && isOnlineRef.current) {
+        runBackgroundSync();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [ready, isOnline, isAuthenticated, runBackgroundSync]);
 
   if (!ready || !business || !settings) {
     return (
@@ -319,12 +338,6 @@ function PesaPilotShell() {
       onNavigate={setActivePage}
       businessName={business.name}
       userName={settings.userProfile.name}
-      isOnline={isOnline}
-      isSyncing={isSyncing}
-      pendingCount={queueCounts.pending}
-      failedCount={queueCounts.failed}
-      onSyncNow={() => triggerSync({ manual: true, forceRetryFailed: true })}
-      onOpenSyncModal={() => setSyncModalOpen(true)}
       isAuthenticated={!authResolved || isAuthenticated}
       onOpenAuthModal={() => {
         setAuthMode('signin');
@@ -366,17 +379,6 @@ function PesaPilotShell() {
         <SettingsPage
           business={business}
           settings={settings}
-          onSyncNow={() => triggerSync({ manual: true, forceRetryFailed: true })}
-        />
-      )}
-
-      {syncModalOpen && (
-        <SyncStatusModal
-          isOnline={isOnline}
-          isSyncing={isSyncing}
-          lastSyncedAt={settings.lastSyncedAt}
-          onSyncNow={(forceRetry) => triggerSync({ manual: true, forceRetryFailed: forceRetry })}
-          onClose={() => setSyncModalOpen(false)}
         />
       )}
     </Layout>

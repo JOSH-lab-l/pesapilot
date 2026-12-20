@@ -25,7 +25,6 @@ interface SyncStatusModalProps {
   isOnline: boolean;
   isSyncing: boolean;
   lastSyncedAt: string | null;
-  onSyncNow: (forceRetry?: boolean) => Promise<void>;
   onClose: () => void;
 }
 
@@ -33,7 +32,6 @@ export const SyncStatusModal: React.FC<SyncStatusModalProps> = ({
   isOnline,
   isSyncing,
   lastSyncedAt,
-  onSyncNow,
   onClose,
 }) => {
   const [cloudStatus, setCloudStatus] = useState<SupabaseConnectivityStatus | null>(null);
@@ -147,7 +145,7 @@ export const SyncStatusModal: React.FC<SyncStatusModalProps> = ({
                 PesaPilot reached <code className="font-mono">{cloudStatus.host}</code>, but the database
                 tables have not been created yet. Run{' '}
                 <code className="font-mono">supabase/migrations/001_pesapilot_schema.sql</code> in your
-                Supabase SQL Editor, then sign in under Settings → Cloud Synchronization.
+                Supabase SQL Editor, then sign in using the Sign In / Create Account button in the header.
               </p>
             </div>
           )}
@@ -168,26 +166,6 @@ export const SyncStatusModal: React.FC<SyncStatusModalProps> = ({
                     Clear Completed
                   </button>
                 )}
-                {failedCount > 0 && (
-                  <button
-                    type="button"
-                    disabled={isSyncing}
-                    onClick={() => onSyncNow(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                    Retry Failed
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={isSyncing}
-                  onClick={() => onSyncNow(false)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2544] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#16335c] disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  {isSyncing ? 'Syncing...' : 'Sync Now'}
-                </button>
               </div>
             </div>
 

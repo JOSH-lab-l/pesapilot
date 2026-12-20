@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import {
   BarChart3,
-  Cloud,
-  CloudOff,
   Download,
   LayoutDashboard,
   LogIn,
@@ -10,29 +8,19 @@ import {
   Menu,
   Package,
   Receipt,
-  RefreshCw,
   Settings,
   ShoppingCart,
   Wallet,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import type { NavPage } from '../types/models';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { isSupabaseConfigured } from '../lib/supabase';
 
 interface LayoutProps {
   activePage: NavPage;
   onNavigate: (page: NavPage) => void;
   businessName: string;
   userName: string;
-  isOnline: boolean;
-  isSyncing: boolean;
-  pendingCount: number;
-  failedCount: number;
-  onSyncNow: () => void;
-  onOpenSyncModal: () => void;
   isAuthenticated: boolean;
   onOpenAuthModal: () => void;
   authEmail?: string | null;
@@ -56,12 +44,6 @@ export const Layout: React.FC<LayoutProps> = ({
   onNavigate,
   businessName,
   userName,
-  isOnline,
-  isSyncing,
-  pendingCount,
-  failedCount,
-  onSyncNow,
-  onOpenSyncModal,
   isAuthenticated,
   onOpenAuthModal,
   authEmail,
@@ -129,47 +111,6 @@ export const Layout: React.FC<LayoutProps> = ({
             Install PesaPilot App
           </button>
         )}
-
-        <button
-          type="button"
-          onClick={onOpenSyncModal}
-          className="w-full rounded-lg border border-white/10 bg-white/5 p-3 text-left hover:bg-white/10 transition-colors"
-        >
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              {isOnline ? (
-                <>
-                  <Wifi className="h-3.5 w-3.5 text-teal-400" />
-                  <span className="text-teal-300">Online</span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="h-3.5 w-3.5 text-amber-400" />
-                  <span className="text-amber-300">Offline</span>
-                </>
-              )}
-            </span>
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-300">
-              {isSupabaseConfigured ? (
-                <Cloud className="h-3 w-3 text-teal-400" />
-              ) : (
-                <CloudOff className="h-3 w-3 text-slate-400" />
-              )}
-              {isSupabaseConfigured ? 'Cloud' : 'Local'}
-            </span>
-          </div>
-
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-300">
-            <span className="tabular-nums">
-              {failedCount > 0
-                ? `${failedCount} failed · ${pendingCount} queued`
-                : pendingCount > 0
-                ? `${pendingCount} pending sync`
-                : 'All data saved locally'}
-            </span>
-            <span className="underline decoration-white/30">Details</span>
-          </div>
-        </button>
 
         <div className="px-1 text-xs text-slate-400 truncate">
           {businessName} · {userName}
@@ -257,16 +198,6 @@ export const Layout: React.FC<LayoutProps> = ({
                 <span>Sign In / Create Account</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onSyncNow}
-              disabled={isSyncing}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2544] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#16335c] disabled:opacity-60 whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Syncing' : 'Sync'}</span>
-            </button>
           </div>
         </header>
 

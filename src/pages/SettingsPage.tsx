@@ -17,7 +17,6 @@ import { CURRENCY_CONFIG } from '../utils/formatters';
 interface SettingsPageProps {
   business: BusinessProfile;
   settings: AppSettings;
-  onSyncNow: () => Promise<void>;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
@@ -42,7 +41,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [userEmail, setUserEmail] = useState(settings.userProfile.email);
   const [userPhone, setUserPhone] = useState(settings.userProfile.phone);
   const [userRole, setUserRole] = useState<UserProfile['role']>(settings.userProfile.role);
-  const [autoSync, setAutoSync] = useState(settings.preferences.autoSync);
   const [showOutOfStockInPos, setShowOutOfStockInPos] = useState(
     settings.preferences.showOutOfStockInPos
   );
@@ -104,7 +102,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         role: userRole,
       };
       const prefs: AppPreferences = {
-        autoSync,
+        autoSync: true,
         receiptFooter: receiptFooter.trim(),
         showOutOfStockInPos,
         compactTables: settings.preferences.compactTables,
@@ -249,7 +247,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             User Profile & Preferences
           </h2>
           <p className="text-xs text-slate-500">
-            Configure operator identity, POS behavior, and automatic synchronization.
+            Configure operator identity and POS behavior.
           </p>
         </div>
 
@@ -306,15 +304,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
 
         <div className="space-y-2.5">
-          <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={autoSync}
-              onChange={(e) => setAutoSync(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-600"
-            />
-            Automatically synchronize pending records when connectivity returns
-          </label>
           <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
             <input
               type="checkbox"

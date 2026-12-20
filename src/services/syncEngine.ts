@@ -26,6 +26,35 @@ export interface SyncRunResult {
 }
 
 let activeSyncPromise: Promise<SyncRunResult> | null = null;
+let pendingRerun = false;
+let pendingRerunOptions: { forceRetryFailed?: boolean; retryRecoverableOnly?: boolean } | null = null;
+
+function isStockConflictError(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes('stock conflict') ||
+    normalized.includes('resulting stock') ||
+    normalized.includes('insufficient stock') ||
+    normalized.includes('cannot be negative')
+  );
+}
+
+async function recoverStaleSyncingItems(): Promise<void> {
+  const stuckItems = await db.syncQueue.where('status').equals('syncing').toArray();
+  if (stuckItems.length === 0) return;
+
+  const now = new Date().toISOString();
+  await db.transaction('rw', db.syncQueue, async () => {
+    for (const item of stuckItems) {
+      if (item.id !== undefined) {
+        await db.syncQueue.update(item.id, {
+          status: 'pending',
+          updatedAt: now,
+        });
+      }
+    }
+  });
+}
 
 async function logSyncEvent(
   operationId: string,
@@ -220,10 +249,19 @@ async function markEntitySynced(item: SyncQueueItem): Promise<void> {
   );
 }
 
-async function markEntityFailed(item: SyncQueueItem, errorMessage: string): Promise<void> {
+async function markEntityFailed(
+  item: SyncQueueItem,
+  errorMessage: string,
+  isConflict = false
+): Promise<void> {
   const now = new Date();
   const attempts = item.attempts + 1;
-  const backoffMs = Math.min(30 * 60 * 1000, 15_000 * Math.pow(2, Math.min(attempts, 6)));
+  // Recoverable failures back off smoothly (15s -> 30s -> 1m -> ... -> 30m cap).
+  // Server stock conflicts back off longer (15m -> 30m -> 60m cap) to avoid hammering
+  // the backend while keeping the sale/inventory operation safely queued for resolution.
+  const backoffMs = isConflict
+    ? Math.min(60 * 60 * 1000, 15 * 60 * 1000 * Math.pow(2, Math.min(attempts - 1, 2)))
+    : Math.min(30 * 60 * 1000, 15_000 * Math.pow(2, Math.min(attempts - 1, 7)));
   const nextRetryAt = new Date(now.getTime() + backoffMs).toISOString();
 
   await db.transaction(
@@ -434,13 +472,23 @@ async function dispatchSyncOperation(item: SyncQueueItem, userId: string): Promi
 
 export async function runSyncCycle(options?: {
   forceRetryFailed?: boolean;
+  retryRecoverableOnly?: boolean;
   manual?: boolean;
 }): Promise<SyncRunResult> {
   if (activeSyncPromise) {
+    pendingRerun = true;
+    pendingRerunOptions = {
+      forceRetryFailed:
+        Boolean(pendingRerunOptions?.forceRetryFailed || options?.forceRetryFailed),
+      retryRecoverableOnly:
+        options?.retryRecoverableOnly ?? pendingRerunOptions?.retryRecoverableOnly,
+    };
     return activeSyncPromise;
   }
 
   activeSyncPromise = (async (): Promise<SyncRunResult> => {
+    await recoverStaleSyncingItems();
+
     if (!isSupabaseConfigured) {
       return {
         mode: 'local_only',
@@ -507,7 +555,12 @@ export async function runSyncCycle(options?: {
 
     const dueItems = candidates.filter((item) => {
       if (item.status === 'pending') return true;
-      if (options?.forceRetryFailed || options?.manual) return true;
+      if (options?.forceRetryFailed || options?.manual) {
+        if (options?.retryRecoverableOnly && item.lastError && isStockConflictError(item.lastError)) {
+          return !item.nextRetryAt || item.nextRetryAt <= nowIso;
+        }
+        return true;
+      }
       return !item.nextRetryAt || item.nextRetryAt <= nowIso;
     });
 
@@ -532,18 +585,34 @@ export async function runSyncCycle(options?: {
         syncedCount++;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unknown sync error';
-        await markEntityFailed(item, msg);
-        await logSyncEvent(item.operationId, item.entityType, item.entityId, 'error', msg);
+        const isConflict = isStockConflictError(msg);
+        await markEntityFailed(item, msg, isConflict);
+        await logSyncEvent(
+          item.operationId,
+          item.entityType,
+          item.entityId,
+          isConflict ? 'conflict' : 'error',
+          isConflict
+            ? `Stock conflict preserved in queue (not discarded): ${msg}`
+            : msg
+        );
         failedCount++;
       }
     }
 
+    const remainingFailedCount = await db.syncQueue.where('status').equals('failed').count();
     const settings = await db.settings.get('app_settings');
     if (settings) {
       await db.settings.put({
         ...settings,
-        lastSyncedAt: syncedCount > 0 || failedCount === 0 ? new Date().toISOString() : settings.lastSyncedAt,
-        lastSyncError: failedCount > 0 ? `${failedCount} operation(s) failed to sync.` : null,
+        lastSyncedAt:
+          syncedCount > 0 || remainingFailedCount === 0
+            ? new Date().toISOString()
+            : settings.lastSyncedAt,
+        lastSyncError:
+          remainingFailedCount > 0
+            ? `${remainingFailedCount} operation(s) queued for retry or conflict review.`
+            : null,
       });
     }
 
@@ -561,11 +630,23 @@ export async function runSyncCycle(options?: {
     };
   })();
 
+  let result: SyncRunResult;
   try {
-    return await activeSyncPromise;
+    result = await activeSyncPromise;
   } finally {
     activeSyncPromise = null;
   }
+
+  if (pendingRerun) {
+    const nextOpts = pendingRerunOptions ?? undefined;
+    pendingRerun = false;
+    pendingRerunOptions = null;
+    if (await db.syncQueue.where('status').equals('pending').count() > 0 || nextOpts?.forceRetryFailed) {
+      return runSyncCycle(nextOpts);
+    }
+  }
+
+  return result;
 }
 
 export async function pullFromSupabase(businessId: string): Promise<{
