@@ -221,15 +221,15 @@ export const PosPage: React.FC<PosPageProps> = ({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
       {/* Left: Product Selection */}
       <div className="space-y-4 lg:col-span-7 xl:col-span-8">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-4 space-y-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search products by name or SKU..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1220] py-2.5 pl-9 pr-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:bg-white dark:focus:bg-[#0B1220] focus:outline-none"
             />
           </div>
 
@@ -239,8 +239,8 @@ export const PosPage: React.FC<PosPageProps> = ({
               onClick={() => setSelectedCategory('all')}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 selectedCategory === 'all'
-                  ? 'bg-[#0F2544] text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-[#0F2544] dark:bg-teal-600 text-white'
+                  : 'bg-slate-100 dark:bg-[#162238] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               All Items
@@ -252,8 +252,8 @@ export const PosPage: React.FC<PosPageProps> = ({
                 onClick={() => setSelectedCategory(c.id)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   selectedCategory === c.id
-                    ? 'bg-[#0F2544] text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-[#0F2544] dark:bg-teal-600 text-white'
+                    : 'bg-slate-100 dark:bg-[#162238] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {c.name}
@@ -263,7 +263,7 @@ export const PosPage: React.FC<PosPageProps> = ({
         </div>
 
         {filteredProducts.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-10 text-center text-sm text-slate-500 dark:text-slate-400">
             No products available matching your search. Add products in Inventory first.
           </div>
         ) : (
@@ -280,40 +280,40 @@ export const PosPage: React.FC<PosPageProps> = ({
                   onClick={() => addToCart(product)}
                   className={`flex flex-col justify-between rounded-xl border p-4 text-left transition-colors ${
                     outOfStock
-                      ? 'cursor-not-allowed border-slate-200 bg-slate-100/70 opacity-60'
+                      ? 'cursor-not-allowed border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-[#0E1729] opacity-60'
                       : inCartQty > 0
-                      ? 'border-teal-600 bg-teal-50/40 hover:bg-teal-50/70'
-                      : 'border-slate-200 bg-white hover:border-teal-500 hover:bg-slate-50/50'
+                      ? 'border-teal-600 dark:border-teal-500 bg-teal-50/40 dark:bg-teal-950/30 hover:bg-teal-50/70 dark:hover:bg-teal-950/45'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] hover:border-teal-500 dark:hover:border-teal-500 hover:bg-slate-50/50 dark:hover:bg-[#162238]/70'
                   }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs text-slate-500">{product.categoryName}</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">{product.categoryName}</span>
                       {inCartQty > 0 && (
-                        <span className="font-mono text-xs font-semibold text-teal-700 tabular-nums">
+                        <span className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400 tabular-nums">
                           {inCartQty} in cart
                         </span>
                       )}
                     </div>
-                    <h3 className="mt-1 font-display text-sm font-semibold text-slate-900 line-clamp-2">
+                    <h3 className="mt-1 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
                       {product.name}
                     </h3>
                     {product.sku && (
-                      <p className="mt-0.5 font-mono text-[11px] text-slate-400">{product.sku}</p>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-400 dark:text-slate-500">{product.sku}</p>
                     )}
                   </div>
 
-                  <div className="mt-4 flex items-baseline justify-between border-t border-slate-100 pt-2.5">
-                    <span className="font-mono text-sm font-bold text-[#0F2544] tabular-nums">
+                  <div className="mt-4 flex items-baseline justify-between border-t border-slate-100 dark:border-slate-800 pt-2.5">
+                    <span className="font-mono text-sm font-bold text-[#0F2544] dark:text-slate-100 tabular-nums">
                       {formatCurrency(product.sellingPrice, business.currency)}
                     </span>
                     <span
                       className={`font-mono text-xs tabular-nums ${
                         outOfStock
-                          ? 'font-semibold text-red-600'
+                          ? 'font-semibold text-red-600 dark:text-red-400'
                           : product.stockQuantity <= product.lowStockAlert
-                          ? 'text-amber-700'
-                          : 'text-slate-500'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {outOfStock ? 'Out of stock' : `${product.stockQuantity} ${product.unit}`}
@@ -327,26 +327,26 @@ export const PosPage: React.FC<PosPageProps> = ({
       </div>
 
       {/* Right: Cart & Checkout Panel */}
-      <div className="rounded-xl border border-slate-200 bg-white lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2">
-            <ShoppingCart className="h-4 w-4 text-[#0F2544]" />
-            <h2 className="font-display text-base font-bold text-[#0F2544]">Current Sale</h2>
+            <ShoppingCart className="h-4 w-4 text-[#0F2544] dark:text-teal-400" />
+            <h2 className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">Current Sale</h2>
           </div>
           {cart.length > 0 && (
             <button
               type="button"
               onClick={() => setCart([])}
-              className="text-xs font-medium text-red-600 hover:underline"
+              className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
             >
               Clear Cart
             </button>
           )}
         </div>
 
-        <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 px-5">
+        <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 px-5">
           {cart.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">
+            <div className="py-10 text-center text-xs text-slate-400 dark:text-slate-500">
               Tap products on the left to add items to this sale.
             </div>
           ) : (
@@ -354,8 +354,8 @@ export const PosPage: React.FC<PosPageProps> = ({
               <div key={item.product.id} className="py-3 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-900 truncate">{item.product.name}</p>
-                    <p className="font-mono text-[11px] text-slate-500 tabular-nums">
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{item.product.name}</p>
+                    <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                       {formatCurrency(item.product.sellingPrice, business.currency)} / {item.product.unit}
                     </p>
                   </div>
@@ -363,19 +363,19 @@ export const PosPage: React.FC<PosPageProps> = ({
                     type="button"
                     onClick={() => updateCartQty(item.product.id, 0)}
                     aria-label={`Remove ${item.product.name}`}
-                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    className="rounded p-1 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50">
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1220]">
                     <button
                       type="button"
                       onClick={() => updateCartQty(item.product.id, item.quantity - 1)}
                       aria-label="Decrease quantity"
-                      className="px-2.5 py-1.5 text-slate-700 hover:bg-slate-200/70 rounded-l-lg"
+                      className="px-2.5 py-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-l-lg"
                     >
                       <Minus className="h-3 w-3" />
                     </button>
@@ -388,19 +388,19 @@ export const PosPage: React.FC<PosPageProps> = ({
                         const val = Number(e.target.value);
                         if (Number.isFinite(val)) updateCartQty(item.product.id, val);
                       }}
-                      className="w-12 bg-transparent text-center font-mono text-xs font-semibold text-slate-900 focus:outline-none tabular-nums"
+                      className="w-12 bg-transparent text-center font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none tabular-nums"
                     />
                     <button
                       type="button"
                       onClick={() => updateCartQty(item.product.id, item.quantity + 1)}
                       aria-label="Increase quantity"
-                      className="px-2.5 py-1.5 text-slate-700 hover:bg-slate-200/70 rounded-r-lg"
+                      className="px-2.5 py-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-r-lg"
                     >
                       <Plus className="h-3 w-3" />
                     </button>
                   </div>
 
-                  <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                     {formatCurrency(item.product.sellingPrice * item.quantity, business.currency)}
                   </span>
                 </div>
@@ -409,29 +409,29 @@ export const PosPage: React.FC<PosPageProps> = ({
           )}
         </div>
 
-        <div className="border-t border-slate-200 bg-slate-50/60 p-5 space-y-4">
+        <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#0E1729] p-5 space-y-4">
           {/* Discount */}
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-1">
-              <label className="block text-[11px] font-medium text-slate-600">Discount Type</label>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Discount Type</label>
               <select
                 value={discountType}
                 onChange={(e) => setDiscountType(e.target.value as DiscountType)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
               >
                 <option value="fixed">{business.currency}</option>
                 <option value="percent">%</option>
               </select>
             </div>
             <div className="col-span-2">
-              <label className="block text-[11px] font-medium text-slate-600">Discount Value</label>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Discount Value</label>
               <input
                 type="number"
                 min="0"
                 step="any"
                 value={discountInput}
                 onChange={(e) => setDiscountInput(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs focus:border-teal-600 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
               />
             </div>
           </div>
@@ -439,7 +439,7 @@ export const PosPage: React.FC<PosPageProps> = ({
           {/* Payment Method & Status */}
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] font-medium text-slate-600">Payment Method</label>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Payment Method</label>
               <select
                 value={paymentMethod}
                 onChange={(e) => {
@@ -448,7 +448,7 @@ export const PosPage: React.FC<PosPageProps> = ({
                   if (m === 'credit') setPaymentStatus('pending');
                   else if (paymentStatus === 'pending') setPaymentStatus('paid');
                 }}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
               >
                 {PAYMENT_METHODS.map((pm) => (
                   <option key={pm.id} value={pm.id}>
@@ -458,11 +458,11 @@ export const PosPage: React.FC<PosPageProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-600">Payment Status</label>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">Payment Status</label>
               <select
                 value={paymentStatus}
                 onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
               >
                 <option value="paid">Paid</option>
                 <option value="partial">Partial</option>
@@ -473,7 +473,7 @@ export const PosPage: React.FC<PosPageProps> = ({
 
           {paymentStatus !== 'pending' && (
             <div>
-              <label className="block text-[11px] font-medium text-slate-600">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
                 Amount Received ({business.currency})
               </label>
               <input
@@ -483,7 +483,7 @@ export const PosPage: React.FC<PosPageProps> = ({
                 placeholder={String(totals.totalAmount)}
                 value={amountPaidInput}
                 onChange={(e) => setAmountPaidInput(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs focus:border-teal-600 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
               />
             </div>
           )}
@@ -494,41 +494,41 @@ export const PosPage: React.FC<PosPageProps> = ({
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
               placeholder="Customer name (optional)"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
             />
             <input
               type="text"
               value={customerPhone}
               onChange={(e) => setCustomerPhone(e.target.value)}
               placeholder="Phone (optional)"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
             />
           </div>
 
           {/* Totals Summary */}
-          <div className="border-t border-slate-200 pt-3 space-y-1.5 text-xs">
-            <div className="flex justify-between text-slate-600">
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-1.5 text-xs">
+            <div className="flex justify-between text-slate-600 dark:text-slate-400">
               <span>Subtotal</span>
               <span className="font-mono tabular-nums">
                 {formatCurrency(totals.subtotal, business.currency)}
               </span>
             </div>
             {totals.discountAmount > 0 && (
-              <div className="flex justify-between text-teal-700">
+              <div className="flex justify-between text-teal-700 dark:text-teal-400">
                 <span>Discount</span>
                 <span className="font-mono tabular-nums">
                   -{formatCurrency(totals.discountAmount, business.currency)}
                 </span>
               </div>
             )}
-            <div className="flex justify-between text-base font-bold text-[#0F2544]">
+            <div className="flex justify-between text-base font-bold text-[#0F2544] dark:text-slate-100">
               <span>Total</span>
               <span className="font-mono tabular-nums">
                 {formatCurrency(totals.totalAmount, business.currency)}
               </span>
             </div>
             {totals.changeGiven > 0 && (
-              <div className="flex justify-between text-xs font-medium text-teal-700">
+              <div className="flex justify-between text-xs font-medium text-teal-700 dark:text-teal-400">
                 <span>Change to Customer</span>
                 <span className="font-mono tabular-nums">
                   {formatCurrency(totals.changeGiven, business.currency)}
@@ -541,7 +541,7 @@ export const PosPage: React.FC<PosPageProps> = ({
             type="button"
             disabled={processing || cart.length === 0}
             onClick={handleConfirmSale}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] py-3 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] dark:bg-teal-600 py-3 text-sm font-semibold text-white hover:bg-teal-700 dark:hover:bg-teal-500 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
           >
             <CheckCircle2 className="h-4 w-4" />
             {processing ? 'Processing Sale...' : 'Confirm Sale & Print Receipt'}

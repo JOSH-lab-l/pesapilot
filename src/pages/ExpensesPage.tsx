@@ -200,7 +200,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2544] px-4 py-2 text-xs font-semibold text-white hover:bg-[#16335c] self-start lg:self-auto"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2544] dark:bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-[#16335c] dark:hover:bg-teal-500 self-start lg:self-auto"
         >
           <Plus className="h-4 w-4" />
           Record Expense
@@ -209,31 +209,31 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
 
       {/* Summary Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Total Filtered Expenses</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#0F2544] tabular-nums">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-4">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Filtered Expenses</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-[#0F2544] dark:text-slate-100 tabular-nums">
             {formatCurrency(totalFiltered, business.currency)}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Expense Entries</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-4">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Expense Entries</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
             {filteredExpenses.length}
           </p>
         </div>
       </div>
 
       {/* Table */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 md:flex-row md:items-center md:justify-between">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-200 dark:border-slate-800 p-4 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search expenses by title, vendor, or notes..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1220] py-2 pl-9 pr-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:bg-white dark:focus:bg-[#0B1220] focus:outline-none"
             />
           </div>
 
@@ -241,7 +241,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
             aria-label="Filter by expense category"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-teal-600 focus:outline-none"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
           >
             <option value="all">All Expense Categories</option>
             {categories.map((cat) => (
@@ -254,11 +254,11 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
 
         {filteredExpenses.length === 0 ? (
           <div className="p-10 text-center">
-            <p className="text-sm font-medium text-slate-700">No expenses recorded for this period.</p>
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">No expenses recorded for this period.</p>
             <button
               type="button"
               onClick={openAddModal}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#0F2544] px-4 py-2 text-xs font-semibold text-white hover:bg-[#16335c]"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#0F2544] dark:bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-[#16335c] dark:hover:bg-teal-500"
             >
               <Plus className="h-4 w-4" />
               Record First Expense
@@ -267,7 +267,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E1729] text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="px-4 py-3 font-medium">Date</th>
                   <th className="px-4 py-3 font-medium">Expense</th>
@@ -277,25 +277,25 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                   <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredExpenses.map((exp) => (
-                  <tr key={exp.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 tabular-nums text-slate-600">
+                  <tr key={exp.id} className="hover:bg-slate-50/70 dark:hover:bg-[#162238]/60">
+                    <td className="px-4 py-3 tabular-nums text-slate-600 dark:text-slate-400">
                       {formatDateOnly(exp.expenseDate)}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{exp.title}</div>
+                      <div className="font-medium text-slate-900 dark:text-slate-100">{exp.title}</div>
                       {(exp.vendor || exp.description) && (
-                        <div className="text-[11px] text-slate-500 truncate max-w-xs">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs">
                           {[exp.vendor, exp.description].filter(Boolean).join(' · ')}
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-slate-600">{exp.categoryName}</td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{exp.categoryName}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                       {formatPaymentMethod(exp.paymentMethod)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {formatCurrency(exp.amount, business.currency)}
                     </td>
                     <td className="px-4 py-3">
@@ -304,7 +304,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                           type="button"
                           onClick={() => openEditModal(exp)}
                           title="Edit expense"
-                          className="rounded p-1.5 text-slate-600 hover:bg-slate-100"
+                          className="rounded p-1.5 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#162238] hover:text-slate-900 dark:hover:text-slate-100"
                         >
                           <Edit2 className="h-4 w-4" />
                         </button>
@@ -312,7 +312,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                           type="button"
                           onClick={() => setDeleteTarget(exp)}
                           title="Delete expense"
-                          className="rounded p-1.5 text-red-600 hover:bg-red-50"
+                          className="rounded p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -328,41 +328,41 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
 
       {/* Add/Edit Expense Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <h3 className="text-base font-semibold text-[#0F2544]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[1px] p-4">
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111B2E] shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 py-4">
+              <h3 className="text-base font-semibold text-[#0F2544] dark:text-slate-100">
                 {editingExpense ? 'Edit Expense' : 'Record Business Expense'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#162238] hover:text-slate-700 dark:hover:text-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveExpense} className="p-6 space-y-4">
+            <form onSubmit={handleSaveExpense} className="overflow-y-auto p-6 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700">Expense Title *</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Expense Title *</label>
                 <input
                   type="text"
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Monthly Shop Rent, Electricity Bill"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Category</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Category</label>
                   <select
                     value={categoryId}
                     onChange={(e) => setCategoryId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -372,7 +372,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Or New Category
                   </label>
                   <input
@@ -380,14 +380,14 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
                     placeholder="Optional new category"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Amount ({business.currency}) *
                   </label>
                   <input
@@ -397,25 +397,25 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm focus:border-teal-600 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Date *</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Date *</label>
                   <input
                     type="date"
                     required
                     value={expenseDate}
                     onChange={(e) => setExpenseDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Paid Via</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Paid Via</label>
                   <select
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                   >
                     <option value="cash">Cash</option>
                     <option value="mobile_money">Mobile Money</option>
@@ -427,35 +427,35 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Vendor / Payee</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Vendor / Payee</label>
                   <input
                     type="text"
                     value={vendor}
                     onChange={(e) => setVendor(e.target.value)}
                     placeholder="Optional supplier or payee"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Receipt / Ref #</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Receipt / Ref #</label>
                   <input
                     type="text"
                     value={receiptRef}
                     onChange={(e) => setReceiptRef(e.target.value)}
                     placeholder="Optional reference"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm focus:border-teal-600 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700">Description / Notes</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Description / Notes</label>
                 <textarea
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Optional details about this expense"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
                 />
               </div>
 
@@ -463,14 +463,14 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#162238]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-lg bg-[#0F2544] px-5 py-2 text-xs font-semibold text-white hover:bg-[#16335c] disabled:opacity-60"
+                  className="rounded-lg bg-[#0F2544] dark:bg-teal-600 px-5 py-2 text-xs font-semibold text-white hover:bg-[#16335c] dark:hover:bg-teal-500 disabled:opacity-60"
                 >
                   {submitting ? 'Saving...' : editingExpense ? 'Save Changes' : 'Record Expense'}
                 </button>
@@ -482,17 +482,17 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ business, actorName 
 
       {/* Delete Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <h3 className="text-base font-semibold text-slate-900">Delete Expense?</h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Delete <strong>{deleteTarget.title}</strong> ({formatCurrency(deleteTarget.amount, business.currency)})?
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[1px] p-4">
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111B2E] p-6 shadow-xl">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Delete Expense?</h3>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+              Delete <strong className="text-slate-900 dark:text-slate-100">{deleteTarget.title}</strong> ({formatCurrency(deleteTarget.amount, business.currency)})?
             </p>
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#162238]"
               >
                 Cancel
               </button>

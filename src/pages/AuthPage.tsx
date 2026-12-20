@@ -253,9 +253,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0B1220] flex flex-col lg:flex-row">
       {/* Left Brand Panel (Desktop) */}
-      <div className="hidden lg:flex lg:w-[44%] xl:w-[42%] flex-col justify-between bg-[#0F2544] p-10 text-white">
+      <div className="hidden lg:flex lg:w-[44%] xl:w-[42%] flex-col justify-between bg-[#0F2544] dark:bg-[#09111E] dark:border-r dark:border-slate-800/80 p-10 text-white">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 font-display text-xl font-bold text-white">
             P
@@ -323,12 +323,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           {/* Mobile Brand Header */}
           <div className="flex items-center justify-between lg:justify-end">
             <div className="flex items-center gap-2.5 lg:hidden">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0F2544] font-display text-lg font-bold text-white">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0F2544] dark:bg-teal-600 font-display text-lg font-bold text-white">
                 P
               </div>
               <div>
-                <div className="font-display text-base font-bold text-[#0F2544]">PesaPilot</div>
-                <p className="text-[11px] text-slate-500">Your Business. Under Control.</p>
+                <div className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">PesaPilot</div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Your Business. Under Control.</p>
               </div>
             </div>
 
@@ -336,7 +336,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#0F2544]"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-[#0F2544] dark:hover:text-slate-100"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back to Workspace
@@ -344,26 +344,26 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-6">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-6 sm:p-8 shadow-xs space-y-6">
             <div>
-              <h2 className="font-display text-xl font-bold text-[#0F2544]">
+              <h2 className="font-display text-xl font-bold text-[#0F2544] dark:text-slate-100">
                 {headingByMode[mode].title}
               </h2>
-              <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 {headingByMode[mode].subtitle}
               </p>
             </div>
 
             {/* Mode Switch Tabs for Sign In / Create Account */}
             {(mode === 'signin' || mode === 'signup') && (
-              <div className="grid grid-cols-2 rounded-lg border border-slate-200 bg-slate-100 p-1 text-xs font-medium">
+              <div className="grid grid-cols-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-[#0E1729] p-1 text-xs font-medium">
                 <button
                   type="button"
                   onClick={() => switchMode('signin')}
                   className={`rounded-md py-2 transition-colors ${
                     mode === 'signin'
-                      ? 'bg-white text-[#0F2544] shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#162238] text-[#0F2544] dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   Sign In
@@ -373,8 +373,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   onClick={() => switchMode('signup')}
                   className={`rounded-md py-2 transition-colors ${
                     mode === 'signup'
-                      ? 'bg-white text-[#0F2544] shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#162238] text-[#0F2544] dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   Create Account
@@ -383,7 +383,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             )}
 
             {!isSupabaseConfigured ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 leading-relaxed">
+              <div className="rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/35 p-4 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
                 Cloud authentication is currently unavailable. You can continue using PesaPilot in
                 offline local mode via <strong>Back to Workspace</strong>.
               </div>
@@ -392,7 +392,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs text-red-700"
+                    className="flex items-start gap-2.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 p-3.5 text-xs text-red-700 dark:text-red-300"
                   >
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <div className="space-y-2">
@@ -402,7 +402,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           type="button"
                           disabled={resending}
                           onClick={handleResendVerification}
-                          className="font-semibold text-red-800 underline hover:no-underline disabled:opacity-60"
+                          className="font-semibold text-red-800 dark:text-red-200 underline hover:no-underline disabled:opacity-60"
                         >
                           {resending ? 'Sending verification link...' : 'Resend verification email'}
                         </button>
@@ -414,12 +414,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 {successMsg && (
                   <div
                     role="status"
-                    className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50 p-3.5 text-xs text-teal-900"
+                    className="flex items-start gap-2.5 rounded-lg border border-teal-200 dark:border-teal-800/60 bg-teal-50 dark:bg-teal-950/40 p-3.5 text-xs text-teal-900 dark:text-teal-200"
                   >
                     {verificationSentTo ? (
-                      <Mail className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+                      <Mail className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" />
                     ) : (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" />
                     )}
                     <div className="space-y-2">
                       <p>{successMsg}</p>
@@ -428,7 +428,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           <button
                             type="button"
                             onClick={() => switchMode('signin')}
-                            className="font-semibold text-[#0F2544] underline hover:no-underline"
+                            className="font-semibold text-[#0F2544] dark:text-teal-200 underline hover:no-underline"
                           >
                             Go to Sign In
                           </button>
@@ -436,7 +436,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                             type="button"
                             disabled={resending}
                             onClick={handleResendVerification}
-                            className="font-medium text-teal-800 underline hover:no-underline disabled:opacity-60"
+                            className="font-medium text-teal-800 dark:text-teal-300 underline hover:no-underline disabled:opacity-60"
                           >
                             {resending ? 'Resending...' : 'Resend email'}
                           </button>
@@ -450,7 +450,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 {mode === 'signin' && (
                   <form onSubmit={handleSignIn} className="space-y-4" noValidate>
                     <div>
-                      <label htmlFor="signin-email" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="signin-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Email Address
                       </label>
                       <input
@@ -462,7 +462,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@yourbusiness.com"
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                       />
                     </div>
 
@@ -470,14 +470,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       <div className="flex items-center justify-between">
                         <label
                           htmlFor="signin-password"
-                          className="block text-xs font-medium text-slate-700"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                         >
                           Password
                         </label>
                         <button
                           type="button"
                           onClick={() => switchMode('forgot')}
-                          className="text-xs font-medium text-teal-700 hover:text-teal-800 hover:underline"
+                          className="text-xs font-medium text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 hover:underline"
                         >
                           Forgot password?
                         </button>
@@ -492,13 +492,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Enter your password"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2.5 pr-10 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 pr-10 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword((prev) => !prev)}
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                         >
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -508,18 +508,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F2544] py-2.5 text-sm font-semibold text-white hover:bg-[#16335c] disabled:opacity-60 transition-colors"
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F2544] dark:bg-teal-600 py-2.5 text-sm font-semibold text-white hover:bg-[#16335c] dark:hover:bg-teal-500 disabled:opacity-60 transition-colors"
                     >
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                       {submitting ? 'Signing in...' : 'Sign In'}
                     </button>
 
-                    <p className="text-center text-xs text-slate-600">
+                    <p className="text-center text-xs text-slate-600 dark:text-slate-400">
                       New to PesaPilot?{' '}
                       <button
                         type="button"
                         onClick={() => switchMode('signup')}
-                        className="font-semibold text-teal-700 hover:underline"
+                        className="font-semibold text-teal-700 dark:text-teal-400 hover:underline"
                       >
                         Create Account
                       </button>
@@ -531,7 +531,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 {mode === 'signup' && (
                   <form onSubmit={handleSignUp} className="space-y-4" noValidate>
                     <div>
-                      <label htmlFor="signup-fullname" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="signup-fullname" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Full Name *
                       </label>
                       <input
@@ -543,12 +543,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="e.g. Sarah Nakato"
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                       />
                     </div>
 
                     <div>
-                      <label htmlFor="signup-email" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="signup-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Email Address *
                       </label>
                       <input
@@ -560,12 +560,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@yourbusiness.com"
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                       />
                     </div>
 
                     <div>
-                      <label htmlFor="signup-business" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="signup-business" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Business Name *
                       </label>
                       <input
@@ -577,12 +577,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={businessName}
                         onChange={(e) => setBusinessName(e.target.value)}
                         placeholder="e.g. Nakato General Mart"
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                       />
                     </div>
 
                     <div>
-                      <label htmlFor="signup-password" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="signup-password" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Password *
                       </label>
                       <div className="relative mt-1">
@@ -595,29 +595,29 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Create a strong password"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2.5 pr-10 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 pr-10 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword((prev) => !prev)}
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                         >
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
                       {password.length > 0 && (
                         <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
-                          <li className={passwordCheck.minLength ? 'text-teal-700' : 'text-slate-500'}>
+                          <li className={passwordCheck.minLength ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'}>
                             {passwordCheck.minLength ? '✓' : '·'} 8+ characters
                           </li>
-                          <li className={passwordCheck.hasUpper ? 'text-teal-700' : 'text-slate-500'}>
+                          <li className={passwordCheck.hasUpper ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'}>
                             {passwordCheck.hasUpper ? '✓' : '·'} Uppercase letter
                           </li>
-                          <li className={passwordCheck.hasLower ? 'text-teal-700' : 'text-slate-500'}>
+                          <li className={passwordCheck.hasLower ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'}>
                             {passwordCheck.hasLower ? '✓' : '·'} Lowercase letter
                           </li>
-                          <li className={passwordCheck.hasNumber ? 'text-teal-700' : 'text-slate-500'}>
+                          <li className={passwordCheck.hasNumber ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'}>
                             {passwordCheck.hasNumber ? '✓' : '·'} At least one number
                           </li>
                         </ul>
@@ -627,7 +627,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     <div>
                       <label
                         htmlFor="signup-confirm-password"
-                        className="block text-xs font-medium text-slate-700"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                       >
                         Confirm Password *
                       </label>
@@ -641,13 +641,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="Re-enter your password"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2.5 pr-10 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 pr-10 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                         />
                         <button
                           type="button"
                           onClick={() => setShowConfirmPassword((prev) => !prev)}
                           aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                         >
                           {showConfirmPassword ? (
                             <EyeOff className="h-4 w-4" />
@@ -661,18 +661,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] py-2.5 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60 transition-colors"
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] dark:bg-teal-600 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 dark:hover:bg-teal-500 disabled:opacity-60 transition-colors"
                     >
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                       {submitting ? 'Creating account...' : 'Create Account'}
                     </button>
 
-                    <p className="text-center text-xs text-slate-600">
+                    <p className="text-center text-xs text-slate-600 dark:text-slate-400">
                       Already have an account?{' '}
                       <button
                         type="button"
                         onClick={() => switchMode('signin')}
-                        className="font-semibold text-[#0F2544] hover:underline"
+                        className="font-semibold text-[#0F2544] dark:text-teal-400 hover:underline"
                       >
                         Sign In
                       </button>
@@ -684,7 +684,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 {mode === 'forgot' && (
                   <form onSubmit={handleForgotPassword} className="space-y-4" noValidate>
                     <div>
-                      <label htmlFor="forgot-email" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="forgot-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Email Address
                       </label>
                       <input
@@ -696,25 +696,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@yourbusiness.com"
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                       />
                     </div>
 
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F2544] py-2.5 text-sm font-semibold text-white hover:bg-[#16335c] disabled:opacity-60 transition-colors"
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F2544] dark:bg-teal-600 py-2.5 text-sm font-semibold text-white hover:bg-[#16335c] dark:hover:bg-teal-500 disabled:opacity-60 transition-colors"
                     >
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                       {submitting ? 'Sending reset link...' : 'Send Reset Link'}
                     </button>
 
-                    <p className="text-center text-xs text-slate-600">
+                    <p className="text-center text-xs text-slate-600 dark:text-slate-400">
                       Remembered your password?{' '}
                       <button
                         type="button"
                         onClick={() => switchMode('signin')}
-                        className="font-semibold text-teal-700 hover:underline"
+                        className="font-semibold text-teal-700 dark:text-teal-400 hover:underline"
                       >
                         Back to Sign In
                       </button>
@@ -726,7 +726,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 {mode === 'reset' && (
                   <form onSubmit={handleResetPassword} className="space-y-4" noValidate>
                     <div>
-                      <label htmlFor="reset-password" className="block text-xs font-medium text-slate-700">
+                      <label htmlFor="reset-password" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                         New Password *
                       </label>
                       <div className="relative mt-1">
@@ -739,13 +739,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Create a new strong password"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2.5 pr-10 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 pr-10 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword((prev) => !prev)}
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                         >
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -755,7 +755,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     <div>
                       <label
                         htmlFor="reset-confirm-password"
-                        className="block text-xs font-medium text-slate-700"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                       >
                         Confirm New Password *
                       </label>
@@ -769,13 +769,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="Re-enter your new password"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2.5 pr-10 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1220] px-3 py-2.5 pr-10 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none disabled:bg-slate-50 dark:disabled:bg-[#0E1729]"
                         />
                         <button
                           type="button"
                           onClick={() => setShowConfirmPassword((prev) => !prev)}
                           aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                         >
                           {showConfirmPassword ? (
                             <EyeOff className="h-4 w-4" />
@@ -789,7 +789,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] py-2.5 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60 transition-colors"
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0D9488] dark:bg-teal-600 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 dark:hover:bg-teal-500 disabled:opacity-60 transition-colors"
                     >
                       {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                       {submitting ? 'Updating password...' : 'Update Password'}

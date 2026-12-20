@@ -285,7 +285,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
         <button
           type="button"
           onClick={handleExportCurrentCsv}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 self-start lg:self-auto"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111B2E] px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#162238] self-start lg:self-auto"
         >
           <Download className="h-3.5 w-3.5" />
           Export CSV
@@ -293,7 +293,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
       </div>
 
       {/* Report Selector Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-[#0E1729] p-1">
         {[
           { id: 'sales', label: 'Sales Reports' },
           { id: 'expenses', label: 'Expense Reports' },
@@ -307,8 +307,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
             onClick={() => setActiveTab(tab.id as ReportTab)}
             className={`whitespace-nowrap shrink-0 rounded-md px-3.5 py-2 text-xs font-medium transition-colors ${
               activeTab === tab.id
-                ? 'bg-white text-[#0F2544] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-[#162238] text-[#0F2544] dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             {tab.label}
@@ -320,7 +320,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
       {activeTab === 'sales' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
+            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-1">
               {(['daily', 'weekly', 'monthly'] as SalesGranularity[]).map((g) => (
                 <button
                   key={g}
@@ -328,37 +328,37 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
                   onClick={() => setGranularity(g)}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize ${
                     granularity === g
-                      ? 'bg-[#0F2544] text-white'
-                      : 'text-slate-600 hover:bg-slate-50'
+                      ? 'bg-[#0F2544] dark:bg-teal-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#162238]'
                   }`}
                 >
                   {g}
                 </button>
               ))}
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Showing {filteredSales.length} sale(s) · Net Total{' '}
-              <span className="font-mono font-semibold text-[#0F2544]">
+              <span className="font-mono font-semibold text-[#0F2544] dark:text-teal-300">
                 {formatCurrency(pnl.netSales, business.currency)}
               </span>
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden lg:col-span-2">
-              <div className="border-b border-slate-200 px-5 py-3.5">
-                <h3 className="font-display text-sm font-bold text-[#0F2544] capitalize">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] overflow-hidden lg:col-span-2">
+              <div className="border-b border-slate-200 dark:border-slate-800 px-5 py-3.5">
+                <h3 className="font-display text-sm font-bold text-[#0F2544] dark:text-slate-100 capitalize">
                   {granularity} Sales Breakdown
                 </h3>
               </div>
               {salesPeriodRows.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
+                <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                   No sales transactions in this date range.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                    <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E1729] text-slate-500 dark:text-slate-400">
                       <tr>
                         <th className="px-4 py-2.5 font-medium">Period</th>
                         <th className="px-4 py-2.5 font-medium text-right">Sales</th>
@@ -367,20 +367,20 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
                         <th className="px-4 py-2.5 font-medium text-right">Net Revenue</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {salesPeriodRows.map((row) => (
-                        <tr key={row.period} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-3 font-medium text-slate-900">{row.period}</td>
-                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600">
+                        <tr key={row.period} className="hover:bg-slate-50/70 dark:hover:bg-[#162238]/60">
+                          <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">{row.period}</td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
                             {row.count}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600">
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
                             {formatCurrency(row.gross, business.currency)}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono tabular-nums text-amber-700">
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-amber-700 dark:text-amber-400">
                             {formatCurrency(row.discounts, business.currency)}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#0F2544]">
+                          <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#0F2544] dark:text-slate-100">
                             {formatCurrency(row.net, business.currency)}
                           </td>
                         </tr>
@@ -391,23 +391,23 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-              <div className="border-b border-slate-200 px-5 py-3.5">
-                <h3 className="font-display text-sm font-bold text-[#0F2544]">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] overflow-hidden">
+              <div className="border-b border-slate-200 dark:border-slate-800 px-5 py-3.5">
+                <h3 className="font-display text-sm font-bold text-[#0F2544] dark:text-slate-100">
                   By Payment Method
                 </h3>
               </div>
               {paymentMethodRows.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">No payments recorded.</div>
+                <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">No payments recorded.</div>
               ) : (
-                <div className="divide-y divide-slate-100 p-4">
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 p-4">
                   {paymentMethodRows.map((pm) => (
                     <div key={pm.method} className="flex items-center justify-between py-2.5 text-xs">
                       <div>
-                        <p className="font-medium text-slate-900">{pm.method}</p>
-                        <p className="text-[11px] text-slate-500">{pm.count} sale(s)</p>
+                        <p className="font-medium text-slate-900 dark:text-slate-100">{pm.method}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{pm.count} sale(s)</p>
                       </div>
-                      <span className="font-mono font-semibold text-[#0F2544] tabular-nums">
+                      <span className="font-mono font-semibold text-[#0F2544] dark:text-slate-100 tabular-nums">
                         {formatCurrency(pm.total, business.currency)}
                       </span>
                     </div>
@@ -421,23 +421,23 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
 
       {/* 2. Expense Reports */}
       {activeTab === 'expenses' && (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <h3 className="font-display text-sm font-bold text-[#0F2544]">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] overflow-hidden">
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-4">
+            <h3 className="font-display text-sm font-bold text-[#0F2544] dark:text-slate-100">
               Expenses by Category
             </h3>
-            <span className="font-mono text-sm font-bold text-[#0F2544] tabular-nums">
+            <span className="font-mono text-sm font-bold text-[#0F2544] dark:text-slate-100 tabular-nums">
               Total: {formatCurrency(expenseCategoryRows.totalExp, business.currency)}
             </span>
           </div>
           {expenseCategoryRows.rows.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
+            <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
               No expenses recorded in this date range.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E1729] text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3 font-medium">Category</th>
                     <th className="px-4 py-3 font-medium text-right">Entries</th>
@@ -445,27 +445,27 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
                     <th className="px-4 py-3 font-medium text-right">Total Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {expenseCategoryRows.rows.map((row) => (
-                    <tr key={row.category} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-medium text-slate-900">{row.category}</td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600">
+                    <tr key={row.category} className="hover:bg-slate-50/70 dark:hover:bg-[#162238]/60">
+                      <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">{row.category}</td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
                         {row.count}
                       </td>
                       <td className="px-4 py-3 w-48">
                         <div className="flex items-center gap-2">
-                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                             <div
-                              className="h-full bg-[#0F2544]"
+                              className="h-full bg-[#0F2544] dark:bg-teal-500"
                               style={{ width: `${Math.min(100, row.share)}%` }}
                             />
                           </div>
-                          <span className="w-10 text-right font-mono text-[11px] tabular-nums text-slate-600">
+                          <span className="w-10 text-right font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-400">
                             {row.share.toFixed(0)}%
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                         {formatCurrency(row.amount, business.currency)}
                       </td>
                     </tr>
@@ -479,59 +479,59 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
 
       {/* 3. Profit & Loss Summary */}
       {activeTab === 'pnl' && (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden max-w-3xl">
-          <div className="border-b border-slate-200 px-6 py-4">
-            <h3 className="font-display text-base font-bold text-[#0F2544]">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] overflow-hidden max-w-3xl">
+          <div className="border-b border-slate-200 dark:border-slate-800 px-6 py-4">
+            <h3 className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">
               Profit & Loss Statement
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Computed from actual POS sales, product purchase costs, and recorded expenses
             </p>
           </div>
-          <div className="divide-y divide-slate-100 px-6 py-2 text-sm">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 px-6 py-2 text-sm">
             <div className="flex justify-between py-3">
-              <span className="text-slate-600">Gross Sales Revenue</span>
-              <span className="font-mono font-medium tabular-nums text-slate-900">
+              <span className="text-slate-600 dark:text-slate-400">Gross Sales Revenue</span>
+              <span className="font-mono font-medium tabular-nums text-slate-900 dark:text-slate-100">
                 {formatCurrency(pnl.grossSales, business.currency)}
               </span>
             </div>
             <div className="flex justify-between py-3">
-              <span className="text-slate-600">Less: Sales Discounts</span>
-              <span className="font-mono tabular-nums text-amber-700">
+              <span className="text-slate-600 dark:text-slate-400">Less: Sales Discounts</span>
+              <span className="font-mono tabular-nums text-amber-700 dark:text-amber-400">
                 -{formatCurrency(pnl.discounts, business.currency)}
               </span>
             </div>
-            <div className="flex justify-between py-3 font-semibold text-[#0F2544]">
+            <div className="flex justify-between py-3 font-semibold text-[#0F2544] dark:text-slate-100">
               <span>Net Sales Revenue</span>
               <span className="font-mono tabular-nums">
                 {formatCurrency(pnl.netSales, business.currency)}
               </span>
             </div>
             <div className="flex justify-between py-3">
-              <span className="text-slate-600">Less: Cost of Goods Sold (COGS)</span>
-              <span className="font-mono tabular-nums text-slate-700">
+              <span className="text-slate-600 dark:text-slate-400">Less: Cost of Goods Sold (COGS)</span>
+              <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
                 -{formatCurrency(pnl.cogs, business.currency)}
               </span>
             </div>
-            <div className="flex justify-between py-3 font-semibold text-slate-900">
+            <div className="flex justify-between py-3 font-semibold text-slate-900 dark:text-slate-100">
               <span>Gross Profit</span>
               <span className="font-mono tabular-nums">
                 {formatCurrency(pnl.grossProfit, business.currency)}
               </span>
             </div>
             <div className="flex justify-between py-3">
-              <span className="text-slate-600">Less: Operating Expenses</span>
-              <span className="font-mono tabular-nums text-red-600">
+              <span className="text-slate-600 dark:text-slate-400">Less: Operating Expenses</span>
+              <span className="font-mono tabular-nums text-red-600 dark:text-red-400">
                 -{formatCurrency(pnl.operatingExpenses, business.currency)}
               </span>
             </div>
             <div className="flex items-center justify-between py-4 text-base font-bold">
-              <span className="text-[#0F2544]">
+              <span className="text-[#0F2544] dark:text-slate-100">
                 Net Profit ({pnl.netMarginPct.toFixed(1)}% margin)
               </span>
               <span
                 className={`font-mono tabular-nums ${
-                  pnl.netProfit >= 0 ? 'text-teal-700' : 'text-red-600'
+                  pnl.netProfit >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-red-600 dark:text-red-400'
                 }`}
               >
                 {formatCurrency(pnl.netProfit, business.currency)}
@@ -545,35 +545,35 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
       {activeTab === 'valuation' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium text-slate-500">Total Cost Valuation</p>
-              <p className="mt-1 font-mono text-xl font-bold text-[#0F2544] tabular-nums">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-4">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Cost Valuation</p>
+              <p className="mt-1 font-mono text-xl font-bold text-[#0F2544] dark:text-slate-100 tabular-nums">
                 {formatCurrency(valuation.totalCost, business.currency)}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium text-slate-500">Total Retail Valuation</p>
-              <p className="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-4">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Retail Valuation</p>
+              <p className="mt-1 font-mono text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                 {formatCurrency(valuation.totalRetail, business.currency)}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium text-slate-500">Expected Gross Margin</p>
-              <p className="mt-1 font-mono text-xl font-bold text-teal-700 tabular-nums">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-4">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Expected Gross Margin</p>
+              <p className="mt-1 font-mono text-xl font-bold text-teal-700 dark:text-teal-400 tabular-nums">
                 {formatCurrency(valuation.expectedMargin, business.currency)}
               </p>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] overflow-hidden">
             {valuation.rows.length === 0 ? (
-              <div className="p-10 text-center text-xs text-slate-500">
+              <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
                 No active inventory items to value.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E1729] text-slate-500 dark:text-slate-400">
                     <tr>
                       <th className="px-4 py-3 font-medium">Product</th>
                       <th className="px-4 py-3 font-medium text-right">Stock</th>
@@ -582,23 +582,23 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
                       <th className="px-4 py-3 font-medium text-right">Potential Profit</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {valuation.rows.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-50/70">
+                      <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-[#162238]/60">
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{r.name}</div>
-                          <div className="text-[11px] text-slate-400">{r.categoryName}</div>
+                          <div className="font-medium text-slate-900 dark:text-slate-100">{r.name}</div>
+                          <div className="text-[11px] text-slate-400 dark:text-slate-500">{r.categoryName}</div>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                           {r.stockQuantity} {r.unit}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                           {formatCurrency(r.costVal, business.currency)}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
                           {formatCurrency(r.retailVal, business.currency)}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-teal-700">
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-teal-700 dark:text-teal-400">
                           {formatCurrency(r.potentialProfit, business.currency)}
                         </td>
                       </tr>
@@ -613,20 +613,20 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
 
       {/* 5. Best-Selling Products */}
       {activeTab === 'bestsellers' && (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h3 className="font-display text-sm font-bold text-[#0F2544]">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] overflow-hidden">
+          <div className="border-b border-slate-200 dark:border-slate-800 px-5 py-4">
+            <h3 className="font-display text-sm font-bold text-[#0F2544] dark:text-slate-100">
               Best-Selling Products
             </h3>
           </div>
           {bestSellers.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
+            <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
               No product sales recorded in this date range.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E1729] text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3 font-medium">Rank</th>
                     <th className="px-4 py-3 font-medium">Product</th>
@@ -635,23 +635,23 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
                     <th className="px-4 py-3 font-medium text-right">Gross Profit</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {bestSellers.map((row, idx) => (
-                    <tr key={row.productId} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-500">
+                    <tr key={row.productId} className="hover:bg-slate-50/70 dark:hover:bg-[#162238]/60">
+                      <td className="px-4 py-3 font-mono font-semibold text-slate-500 dark:text-slate-400">
                         #{idx + 1}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">{row.name}</div>
-                        {row.sku && <div className="font-mono text-[11px] text-slate-400">{row.sku}</div>}
+                        <div className="font-medium text-slate-900 dark:text-slate-100">{row.name}</div>
+                        {row.sku && <div className="font-mono text-[11px] text-slate-400 dark:text-slate-500">{row.sku}</div>}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                         {row.units}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#0F2544]">
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#0F2544] dark:text-slate-100">
                         {formatCurrency(row.revenue, business.currency)}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-teal-700">
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-teal-700 dark:text-teal-400">
                         {formatCurrency(row.profit, business.currency)}
                       </td>
                     </tr>

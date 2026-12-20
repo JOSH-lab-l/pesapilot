@@ -18,7 +18,7 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
 
   if (data.length === 0) {
     return (
-      <div className="flex h-60 items-center justify-center text-sm text-slate-400">
+      <div className="flex h-52 sm:h-60 items-center justify-center text-sm text-slate-400 dark:text-slate-500">
         No transactions recorded for this period yet.
       </div>
     );
@@ -29,36 +29,38 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
     ...data.map((d) => Math.max(d.sales, d.expenses))
   );
 
-  const chartHeight = 190;
+  const chartHeight = 180;
   const barGroupWidth = Math.max(36, Math.floor(640 / Math.max(data.length, 1)));
-  const svgWidth = Math.max(540, data.length * barGroupWidth + 48);
+  const svgWidth = Math.max(520, data.length * barGroupWidth + 48);
 
   return (
     <div className="w-full">
-      <div className="mb-3 flex items-center justify-between text-xs">
-        <div className="flex items-center gap-5">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#0D9488]" />
+      <div className="mb-3 flex flex-col gap-1.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+            <span className="h-2.5 w-2.5 rounded-xs bg-[#0D9488] dark:bg-teal-400" />
             Sales Revenue
           </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#0F2544]" />
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+            <span className="h-2.5 w-2.5 rounded-xs bg-[#0F2544] dark:bg-sky-400" />
             Expenses
           </span>
         </div>
         {hoveredIdx !== null && data[hoveredIdx] && (
-          <div className="font-mono text-xs text-slate-700 tabular-nums">
-            <span className="font-semibold">{data[hoveredIdx].label}:</span>{' '}
+          <div className="font-mono text-[11px] sm:text-xs text-slate-700 tabular-nums dark:text-slate-300">
+            <span className="font-semibold text-[#0F2544] dark:text-slate-100">
+              {data[hoveredIdx].label}:
+            </span>{' '}
             Sales {formatCurrency(data[hoveredIdx].sales, currency)} · Expenses{' '}
             {formatCurrency(data[hoveredIdx].expenses, currency)}
           </div>
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto pb-1">
         <svg
           viewBox={`0 0 ${svgWidth} ${chartHeight + 36}`}
-          className="h-60 w-full min-w-[460px]"
+          className="h-52 w-full min-w-[440px] sm:h-60"
           role="img"
           aria-label="Sales and expenses performance chart"
         >
@@ -72,14 +74,14 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
                   x2={svgWidth - 12}
                   y1={y}
                   y2={y}
-                  stroke="#E2E8F0"
+                  className="stroke-slate-200 dark:stroke-slate-700/80"
                   strokeDasharray={step === 0 ? undefined : '3 3'}
                 />
                 <text
                   x={38}
                   y={y + 4}
                   textAnchor="end"
-                  className="fill-slate-400 text-[10px] font-mono"
+                  className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono"
                 >
                   {formatCompactNumber(val)}
                 </text>
@@ -88,8 +90,8 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
           })}
 
           {data.map((bucket, idx) => {
-            const xBase = 54 + idx * ((svgWidth - 70) / data.length);
             const slotWidth = (svgWidth - 70) / data.length;
+            const xBase = 54 + idx * slotWidth;
             const barWidth = Math.min(18, Math.max(7, slotWidth * 0.28));
             const salesHeight = (bucket.sales / maxVal) * (chartHeight - 16);
             const expHeight = (bucket.expenses / maxVal) * (chartHeight - 16);
@@ -101,6 +103,7 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
                 key={bucket.label}
                 onMouseEnter={() => setHoveredIdx(idx)}
                 onMouseLeave={() => setHoveredIdx(null)}
+                onClick={() => setHoveredIdx(isHovered ? null : idx)}
                 className="cursor-pointer"
               >
                 {isHovered && (
@@ -110,7 +113,7 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
                     width={barWidth * 2 + 12}
                     height={chartHeight}
                     rx={4}
-                    fill="#F1F5F9"
+                    className="fill-slate-100 dark:fill-slate-800/80"
                   />
                 )}
                 <rect
@@ -119,7 +122,7 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
                   width={barWidth}
                   height={Math.max(salesHeight, bucket.sales > 0 ? 2 : 0)}
                   rx={3}
-                  fill="#0D9488"
+                  className="fill-[#0D9488] dark:fill-teal-400"
                 />
                 <rect
                   x={xBase + barWidth + 4}
@@ -127,13 +130,13 @@ export const SalesChart: React.FC<SalesChartProps> = ({ data, currency }) => {
                   width={barWidth}
                   height={Math.max(expHeight, bucket.expenses > 0 ? 2 : 0)}
                   rx={3}
-                  fill="#0F2544"
+                  className="fill-[#0F2544] dark:fill-sky-400"
                 />
                 <text
                   x={xBase + barWidth + 2}
                   y={chartHeight + 26}
                   textAnchor="middle"
-                  className="fill-slate-500 text-[10px]"
+                  className="fill-slate-500 dark:fill-slate-400 text-[10px]"
                 >
                   {bucket.label}
                 </text>

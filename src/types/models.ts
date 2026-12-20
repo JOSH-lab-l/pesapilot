@@ -197,11 +197,14 @@ export interface UserProfile {
   role: 'Owner' | 'Manager' | 'Cashier';
 }
 
+export type ThemePreference = 'light' | 'dark' | 'system';
+
 export interface AppPreferences {
   autoSync: boolean;
   receiptFooter: string;
   showOutOfStockInPos: boolean;
   compactTables: boolean;
+  theme?: ThemePreference;
 }
 
 export interface AppSettings {

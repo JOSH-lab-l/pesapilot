@@ -4,6 +4,7 @@ import { Layout } from './components/Layout';
 import { ToastProvider, useToast } from './components/ToastProvider';
 import { DEFAULT_BUSINESS_ID, db, ensureDatabaseInitialized } from './db/database';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
+import { useTheme } from './hooks/useTheme';
 import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExpensesPage } from './pages/ExpensesPage';
@@ -187,6 +188,7 @@ function PesaPilotShell() {
   }, [ready, syncWorkspaceForSession]);
 
   const settings = useLiveQuery(() => db.settings.get('app_settings'), []);
+  const { themePreference, resolvedTheme, setTheme } = useTheme(settings?.preferences.theme);
   const business = useLiveQuery(
     () => db.businesses.get(settings?.activeBusinessId ?? DEFAULT_BUSINESS_ID),
     [settings?.activeBusinessId]
@@ -302,13 +304,17 @@ function PesaPilotShell() {
 
   if (!ready || !business || !settings) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#0B1220]">
         <div className="text-center space-y-2">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#0F2544] font-display text-lg font-bold text-white">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#0F2544] font-display text-lg font-bold text-white dark:bg-teal-600">
             P
           </div>
-          <p className="font-display text-sm font-semibold text-[#0F2544]">Loading PesaPilot...</p>
-          <p className="text-xs text-slate-500">Opening offline IndexedDB workspace</p>
+          <p className="font-display text-sm font-semibold text-[#0F2544] dark:text-slate-100">
+            Loading PesaPilot...
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Opening offline IndexedDB workspace
+          </p>
         </div>
       </div>
     );
@@ -379,6 +385,9 @@ function PesaPilotShell() {
         <SettingsPage
           business={business}
           settings={settings}
+          themePreference={themePreference}
+          resolvedTheme={resolvedTheme}
+          onThemeChange={setTheme}
         />
       )}
     </Layout>
