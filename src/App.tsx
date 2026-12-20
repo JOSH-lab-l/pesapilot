@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Layout } from './components/Layout';
 import { ToastProvider, useToast } from './components/ToastProvider';
@@ -15,6 +16,9 @@ import { SalesPage } from './pages/SalesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { getSupabaseClient } from './lib/supabase';
 import {
+  DEFAULT_GUEST_PROFILE,
+  clearLocalSessionIdentity,
+  deriveProfileFromAuthUser,
   isTrustedPlatformAdmin,
   resolveAndSyncUserWorkspace,
   signOutUser,
@@ -22,7 +26,7 @@ import {
 } from './services/authService';
 import { evaluateInventoryAlertsForBusiness } from './services/notificationService';
 import { runSyncCycle } from './services/syncEngine';
-import type { NavPage, NavigationTarget } from './types/models';
+import type { AppSettings, NavPage, NavigationTarget, UserProfile } from './types/models';
 import { installAudioUnlockListeners } from './utils/sound';
 
 function detectInitialAuthRoute(): { open: boolean; mode: AuthMode } {
@@ -52,13 +56,22 @@ function PesaPilotShell() {
   const [authViewOpen, setAuthViewOpen] = useState(initialRoute.open);
   const [authMode, setAuthMode] = useState<AuthMode>(initialRoute.mode);
   const [authResolved, setAuthResolved] = useState(() => !getSupabaseClient());
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authProfile, setAuthProfile] = useState<UserProfile | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authEmail, setAuthEmail] = useState<string | null>(null);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [workspaceResolvedForUserId, setWorkspaceResolvedForUserId] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
   const isOnlineRef = useRef(isOnline);
   const wasOnlineRef = useRef(isOnline);
+  const authSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(null);
   const lastResolvedUserIdRef = useRef<string | null>(null);
+  const workspaceResolvedForUserIdRef = useRef<string | null>(null);
   const lastEvaluatedBizRef = useRef<string | null>(null);
+  const settingsRef = useRef<AppSettings | undefined>(undefined);
 
   useEffect(() => {
     isOnlineRef.current = isOnline;
@@ -69,6 +82,17 @@ function PesaPilotShell() {
     ensureDatabaseInitialized().then(() => setReady(true));
     return cleanup;
   }, []);
+
+  const settings = useLiveQuery(() => db.settings.get('app_settings'), []);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  const { themePreference, resolvedTheme, setTheme } = useTheme(settings?.preferences.theme);
+  const business = useLiveQuery(
+    () => db.businesses.get(settings?.activeBusinessId ?? DEFAULT_BUSINESS_ID),
+    [settings?.activeBusinessId]
+  );
 
   const handleNavigateTarget = useCallback((target: Omit<NavigationTarget, 'nonce'>) => {
     setActivePage(target.page);
@@ -84,6 +108,103 @@ function PesaPilotShell() {
     }
   }, []);
 
+  const resetInMemoryAuthState = useCallback(() => {
+    authSeqRef.current += 1;
+    activeUserIdRef.current = null;
+    lastResolvedUserIdRef.current = null;
+    workspaceResolvedForUserIdRef.current = null;
+    lastEvaluatedBizRef.current = null;
+    setAuthUser(null);
+    setAuthProfile(null);
+    setIsAuthenticated(false);
+    setAuthEmail(null);
+    setIsPlatformAdmin(false);
+    setWorkspaceResolvedForUserId(null);
+    setWorkspaceError(null);
+    setNavTarget(null);
+  }, []);
+
+  const applyAuthenticatedUser = useCallback((user: User, existingSettings?: AppSettings) => {
+    const scoped = existingSettings?.userProfilesById?.[user.id];
+    setAuthUser(user);
+    setIsAuthenticated(true);
+    setAuthEmail(user.email ?? null);
+    setIsPlatformAdmin(isTrustedPlatformAdmin(user));
+    setAuthProfile(deriveProfileFromAuthUser(user, scoped));
+  }, []);
+
+  const resolveWorkspaceForUser = useCallback(
+    async (user: User, forceResolve = false) => {
+      const userChanged = activeUserIdRef.current !== user.id;
+
+      if (userChanged) {
+        workspaceResolvedForUserIdRef.current = null;
+        setWorkspaceResolvedForUserId(null);
+        setWorkspaceError(null);
+        lastEvaluatedBizRef.current = null;
+        setNavTarget(null);
+        applyAuthenticatedUser(user, settingsRef.current);
+      }
+
+      if (
+        !forceResolve &&
+        !userChanged &&
+        (lastResolvedUserIdRef.current === user.id ||
+          workspaceResolvedForUserIdRef.current === user.id)
+      ) {
+        if (workspaceResolvedForUserIdRef.current === user.id && isOnlineRef.current) {
+          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
+        }
+        return;
+      }
+
+      const seq = ++authSeqRef.current;
+      activeUserIdRef.current = user.id;
+      lastResolvedUserIdRef.current = user.id;
+      const shouldCommit = () =>
+        authSeqRef.current === seq && activeUserIdRef.current === user.id;
+
+      if (!userChanged) {
+        applyAuthenticatedUser(user, settingsRef.current);
+      }
+      setWorkspaceError(null);
+
+      try {
+        const result = await resolveAndSyncUserWorkspace(user, { shouldCommit });
+        if (result.stale || !shouldCommit()) return;
+
+        setAuthProfile({
+          name: result.userProfile.name,
+          email: result.userProfile.email,
+          phone: result.userProfile.phone,
+          role: result.userProfile.role,
+        });
+        workspaceResolvedForUserIdRef.current = user.id;
+        setWorkspaceResolvedForUserId(user.id);
+        setWorkspaceError(null);
+
+        if (result.createdNewBusiness) {
+          notify(
+            'success',
+            'Business Workspace Ready',
+            `Created ${result.businessName} with Owner access.`
+          );
+        }
+        if (isOnlineRef.current && shouldCommit()) {
+          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
+        }
+      } catch (err) {
+        if (!shouldCommit()) return;
+        lastResolvedUserIdRef.current = null;
+        const message =
+          err instanceof Error ? err.message : 'Unable to sync business workspace.';
+        setWorkspaceError(message);
+        notify('error', 'Workspace Setup Warning', message);
+      }
+    },
+    [applyAuthenticatedUser, notify]
+  );
+
   const syncWorkspaceForSession = useCallback(
     async (forceResolve = false) => {
       const supabase = getSupabaseClient();
@@ -91,119 +212,86 @@ function PesaPilotShell() {
       const { data } = await supabase.auth.getSession();
       const user = data.session?.user;
       if (!user) return;
-
-      setIsAuthenticated(true);
-      setAuthEmail(user.email ?? null);
-      setIsPlatformAdmin(isTrustedPlatformAdmin(user));
-
-      if (forceResolve || lastResolvedUserIdRef.current !== user.id) {
-        lastResolvedUserIdRef.current = user.id;
-        try {
-          const result = await resolveAndSyncUserWorkspace(user);
-          if (result.createdNewBusiness) {
-            notify(
-              'success',
-              'Business Workspace Ready',
-              `Created ${result.businessName} with Owner access.`
-            );
-          }
-          if (isOnlineRef.current) {
-            runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
-          }
-        } catch (err) {
-          notify(
-            'error',
-            'Workspace Setup Warning',
-            err instanceof Error ? err.message : 'Unable to sync business workspace.'
-          );
-        }
-      }
+      await resolveWorkspaceForUser(user, forceResolve);
     },
-    [notify]
+    [resolveWorkspaceForUser]
   );
 
   useEffect(() => {
     const supabase = getSupabaseClient();
     if (!supabase) {
-      setIsAuthenticated(false);
-      setAuthEmail(null);
-      setIsPlatformAdmin(false);
+      resetInMemoryAuthState();
       setAuthResolved(true);
       return;
     }
 
     let cancelled = false;
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       if (cancelled) return;
       const user = data.session?.user ?? null;
-      setIsAuthenticated(Boolean(user));
-      setAuthEmail(user?.email ?? null);
-      setIsPlatformAdmin(isTrustedPlatformAdmin(user));
       setAuthResolved(true);
 
-      if (ready && user) {
-        syncWorkspaceForSession(false);
-      } else if (ready && !user) {
-        lastResolvedUserIdRef.current = null;
-        db.settings.update('app_settings', { cloudUserId: null, cloudEmail: null });
+      if (user) {
+        if (ready) {
+          await resolveWorkspaceForUser(user, false);
+        } else {
+          if (activeUserIdRef.current !== user.id) {
+            activeUserIdRef.current = user.id;
+            workspaceResolvedForUserIdRef.current = null;
+            setWorkspaceResolvedForUserId(null);
+            applyAuthenticatedUser(user, settingsRef.current);
+          }
+        }
+      } else {
+        resetInMemoryAuthState();
+        if (ready) {
+          await clearLocalSessionIdentity();
+        }
       }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (cancelled) return;
       const user = session?.user ?? null;
-      const signedIn = Boolean(user);
-
-      if (!cancelled) {
-        setIsAuthenticated(signedIn);
-        setAuthEmail(user?.email ?? null);
-        setIsPlatformAdmin(isTrustedPlatformAdmin(user));
-        setAuthResolved(true);
-      }
+      setAuthResolved(true);
 
       if (event === 'PASSWORD_RECOVERY') {
-        if (!cancelled) {
-          setAuthMode('reset');
-          setAuthViewOpen(true);
+        if (user && activeUserIdRef.current !== user.id) {
+          activeUserIdRef.current = user.id;
+          applyAuthenticatedUser(user, settingsRef.current);
+        }
+        setAuthMode('reset');
+        setAuthViewOpen(true);
+        return;
+      }
+
+      if (!user) {
+        resetInMemoryAuthState();
+        if (ready) {
+          await clearLocalSessionIdentity();
         }
         return;
       }
 
-      if (!ready) return;
-
-      if (user) {
-        if (lastResolvedUserIdRef.current !== user.id) {
-          lastResolvedUserIdRef.current = user.id;
-          try {
-            await resolveAndSyncUserWorkspace(user);
-          } catch {
-            // Keep session active; local workspace remains available
-          }
+      if (!ready) {
+        if (activeUserIdRef.current !== user.id) {
+          activeUserIdRef.current = user.id;
+          workspaceResolvedForUserIdRef.current = null;
+          setWorkspaceResolvedForUserId(null);
+          applyAuthenticatedUser(user, settingsRef.current);
         }
-        if (isOnlineRef.current) {
-          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
-        }
-      } else {
-        lastResolvedUserIdRef.current = null;
-        await db.settings.update('app_settings', {
-          cloudUserId: null,
-          cloudEmail: null,
-        });
+        return;
       }
+
+      await resolveWorkspaceForUser(user, false);
     });
 
     return () => {
       cancelled = true;
       listener.subscription.unsubscribe();
     };
-  }, [ready, syncWorkspaceForSession]);
-
-  const settings = useLiveQuery(() => db.settings.get('app_settings'), []);
-  const { themePreference, resolvedTheme, setTheme } = useTheme(settings?.preferences.theme);
-  const business = useLiveQuery(
-    () => db.businesses.get(settings?.activeBusinessId ?? DEFAULT_BUSINESS_ID),
-    [settings?.activeBusinessId]
-  );
+  }, [ready, applyAuthenticatedUser, resetInMemoryAuthState, resolveWorkspaceForUser]);
 
   // One-time silent startup evaluation for active business so pre-existing low/out
   // products appear in the notification bell without spamming sound or duplicates.
@@ -260,13 +348,10 @@ function PesaPilotShell() {
   }, [syncWorkspaceForSession, clearAuthQueryParam]);
 
   const handleSignOut = useCallback(async () => {
+    resetInMemoryAuthState();
     await signOutUser();
-    lastResolvedUserIdRef.current = null;
-    setIsAuthenticated(false);
-    setAuthEmail(null);
-    setIsPlatformAdmin(false);
     notify('info', 'Signed Out', 'Local workspace data remains available offline.');
-  }, [notify]);
+  }, [resetInMemoryAuthState, notify]);
 
   // Automatically synchronize when connectivity returns (offline -> online)
   useEffect(() => {
@@ -324,13 +409,23 @@ function PesaPilotShell() {
     };
   }, [ready, isOnline, isAuthenticated, runBackgroundSync]);
 
-  if (!ready || !business || !settings) {
+  const isSwitchingWorkspace = Boolean(
+    authUser &&
+      workspaceResolvedForUserId !== authUser.id &&
+      settings &&
+      settings.cloudUserId !== authUser.id
+  );
+
+  if (!ready || !business || !settings || isSwitchingWorkspace) {
+    const showSwitchError = Boolean(isSwitchingWorkspace && workspaceError && authUser);
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 px-6 dark:bg-[#0B1220]">
-        <div className="text-center space-y-4">
+        <div className="w-full max-w-sm text-center space-y-4">
           <div className="relative mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0F2544] font-display text-2xl font-bold text-white shadow-lg dark:bg-teal-600">
             P
-            <span className="absolute -inset-1 rounded-2xl border border-teal-500/30 animate-pulse" />
+            {!showSwitchError && (
+              <span className="absolute -inset-1 rounded-2xl border border-teal-500/30 animate-pulse" />
+            )}
           </div>
           <div className="space-y-1">
             <p className="font-display text-lg font-bold tracking-tight text-[#0F2544] dark:text-slate-100">
@@ -340,12 +435,45 @@ function PesaPilotShell() {
               Your Business. Under Control.
             </p>
           </div>
-          <div className="mx-auto h-1 w-32 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-            <div className="h-full w-1/2 animate-pulse rounded-full bg-teal-600 dark:bg-teal-400" />
-          </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Loading offline workspace...
-          </p>
+          {showSwitchError ? (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm dark:border-slate-800 dark:bg-[#111B2E]">
+              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Unable to load your workspace
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-400">{workspaceError}</p>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (authUser) {
+                      resolveWorkspaceForUser(authUser, true);
+                    }
+                  }}
+                  className="flex-1 rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="mx-auto h-1 w-32 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                <div className="h-full w-1/2 animate-pulse rounded-full bg-teal-600 dark:bg-teal-400" />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {isSwitchingWorkspace
+                  ? 'Switching to your business workspace...'
+                  : 'Loading offline workspace...'}
+              </p>
+            </>
+          )}
         </div>
       </div>
     );
@@ -365,32 +493,44 @@ function PesaPilotShell() {
     );
   }
 
-  const authRoleLabel = isPlatformAdmin
-    ? `Platform Administrator · ${settings.userProfile.role}`
-    : settings.userProfile.role;
+  const hasSupabase = Boolean(getSupabaseClient());
+  const effectiveProfile: UserProfile = authUser
+    ? (authProfile ??
+      deriveProfileFromAuthUser(authUser, settings.userProfilesById?.[authUser.id]))
+    : hasSupabase
+      ? DEFAULT_GUEST_PROFILE
+      : settings.userProfile;
+
+  const effectiveEmail = authUser ? (authEmail ?? effectiveProfile.email) : null;
+  const authRoleLabel = authUser
+    ? isPlatformAdmin
+      ? `Platform Administrator · ${effectiveProfile.role}`
+      : effectiveProfile.role
+    : null;
 
   return (
     <Layout
       activePage={activePage}
       onNavigate={setActivePage}
       onNavigateTarget={handleNavigateTarget}
+      authUserId={authUser?.id ?? null}
       businessId={business.id}
       businessName={business.name}
-      userName={settings.userProfile.name}
+      userName={effectiveProfile.name}
       isAuthenticated={!authResolved || isAuthenticated}
       onOpenAuthModal={() => {
         setAuthMode('signin');
         setAuthViewOpen(true);
       }}
-      authEmail={authEmail}
+      authEmail={effectiveEmail}
       authRoleLabel={isAuthenticated ? authRoleLabel : null}
       onSignOut={handleSignOut}
     >
-      <div key={activePage} className="animate-pp-fade">
+      <div key={`${authUser?.id ?? 'guest'}:${activePage}`} className="animate-pp-fade">
         {activePage === 'dashboard' && (
           <DashboardPage
             business={business}
-            userName={settings.userProfile.name}
+            userName={effectiveProfile.name}
             receiptFooter={settings.preferences.receiptFooter}
             onNavigate={setActivePage}
             onNavigateTarget={handleNavigateTarget}
@@ -399,14 +539,14 @@ function PesaPilotShell() {
         {activePage === 'inventory' && (
           <InventoryPage
             business={business}
-            actorName={settings.userProfile.name}
+            actorName={effectiveProfile.name}
             focusedTarget={navTarget?.page === 'inventory' ? navTarget : null}
           />
         )}
         {activePage === 'pos' && (
           <PosPage
             business={business}
-            cashierName={settings.userProfile.name}
+            cashierName={effectiveProfile.name}
             receiptFooter={settings.preferences.receiptFooter}
             showOutOfStock={settings.preferences.showOutOfStockInPos}
           />
@@ -418,17 +558,21 @@ function PesaPilotShell() {
           />
         )}
         {activePage === 'expenses' && (
-          <ExpensesPage business={business} actorName={settings.userProfile.name} />
+          <ExpensesPage business={business} actorName={effectiveProfile.name} />
         )}
         {activePage === 'reports' && <ReportsPage business={business} />}
         {activePage === 'settings' && (
           <SettingsPage
+            key={authUser?.id ?? 'guest'}
             business={business}
             settings={settings}
             themePreference={themePreference}
             resolvedTheme={resolvedTheme}
             onThemeChange={setTheme}
-            authEmail={authEmail}
+            authUserId={authUser?.id ?? null}
+            activeUserProfile={effectiveProfile}
+            onProfileUpdated={(updated) => setAuthProfile(updated)}
+            authEmail={effectiveEmail}
             authRoleLabel={isAuthenticated ? authRoleLabel : null}
             isAuthenticated={isAuthenticated}
             focusSection={

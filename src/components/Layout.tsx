@@ -28,6 +28,7 @@ interface LayoutProps {
   activePage: NavPage;
   onNavigate: (page: NavPage) => void;
   onNavigateTarget: (target: Omit<NavigationTarget, 'nonce'>) => void;
+  authUserId?: string | null;
   businessId: string;
   businessName: string;
   userName: string;
@@ -65,6 +66,7 @@ export const Layout: React.FC<LayoutProps> = ({
   activePage,
   onNavigate,
   onNavigateTarget,
+  authUserId,
   businessId,
   businessName,
   userName,
@@ -86,6 +88,12 @@ export const Layout: React.FC<LayoutProps> = ({
   const isMoreActive = moreSheetOpen || MORE_PAGES.includes(activePage);
   const displayIdentity = authEmail || userName || 'Account';
   const avatarInitials = getInitials(displayIdentity);
+
+  useEffect(() => {
+    setAccountMenuOpen(false);
+    setMoreSheetOpen(false);
+    setMobileMenuOpen(false);
+  }, [authUserId, businessId]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -278,6 +286,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             <NotificationCenter
+              key={`${authUserId ?? 'guest'}:${businessId}`}
               businessId={businessId}
               onNavigateTarget={onNavigateTarget}
             />

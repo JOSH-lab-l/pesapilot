@@ -76,8 +76,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Strictly scoped by businessId for multi-business isolation
-  const notifications = useLiveQuery(
+  // Strictly scoped by businessId for multi-business isolation; use undefined
+  // while switching so previous business rows never linger in the badge or panel.
+  const notificationsQuery = useLiveQuery(
     async () => {
       const rows = await db.notifications
         .where('businessId')
@@ -85,9 +86,15 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         .toArray();
       return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
-    [businessId],
-    []
+    [businessId]
   );
+
+  const notifications = useMemo(() => notificationsQuery ?? [], [notificationsQuery]);
+
+  useEffect(() => {
+    setOpen(false);
+    setFilter('all');
+  }, [businessId]);
 
   const unreadCount = useMemo(
     () => notifications.reduce((acc, n) => acc + (n.read ? 0 : 1), 0),

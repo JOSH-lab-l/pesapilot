@@ -619,13 +619,29 @@ export async function saveBusinessProfileOffline(
 
 export async function saveUserAndPreferencesOffline(
   userProfile: UserProfile,
-  preferences: AppPreferences
+  preferences: AppPreferences,
+  options?: { authUserId?: string | null; activeBusinessId?: string | null }
 ): Promise<void> {
   const existing = await db.settings.get('app_settings');
   if (!existing) return;
+
+  const targetUserId = options?.authUserId ?? existing.cloudUserId ?? null;
+  const nextUserProfilesById = { ...(existing.userProfilesById ?? {}) };
+
+  if (targetUserId && targetUserId === existing.cloudUserId) {
+    nextUserProfilesById[targetUserId] = {
+      ...userProfile,
+      userId: targetUserId,
+      businessId: options?.activeBusinessId ?? existing.activeBusinessId ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   await db.settings.put({
     ...existing,
-    userProfile,
+    userProfile:
+      options?.authUserId === null ? existing.userProfile : userProfile,
+    userProfilesById: nextUserProfilesById,
     preferences,
   });
 }

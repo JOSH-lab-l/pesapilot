@@ -6,6 +6,7 @@ import {
   saveUserAndPreferencesOffline,
 } from '../db/operations';
 import { resolveNotificationPreferences } from '../services/notificationService';
+import { updateOwnCloudProfile } from '../services/authService';
 import type {
   AppPreferences,
   AppSettings,
@@ -25,6 +26,9 @@ interface SettingsPageProps {
   themePreference: ThemePreference;
   resolvedTheme: 'light' | 'dark';
   onThemeChange: (next: ThemePreference) => Promise<void>;
+  authUserId?: string | null;
+  activeUserProfile?: UserProfile;
+  onProfileUpdated?: (profile: UserProfile) => void;
   authEmail?: string | null;
   authRoleLabel?: string | null;
   isAuthenticated?: boolean;
@@ -70,6 +74,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   themePreference,
   resolvedTheme,
   onThemeChange,
+  authUserId,
+  activeUserProfile,
+  onProfileUpdated,
   authEmail,
   authRoleLabel,
   isAuthenticated,
@@ -77,6 +84,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   focusNonce,
 }) => {
   const { notify } = useToast();
+  const effectiveUserProfile = activeUserProfile ?? settings.userProfile;
 
   // Business form state
   const [bizName, setBizName] = useState(business.name);
@@ -90,10 +98,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [bizThreshold, setBizThreshold] = useState(String(business.defaultLowStockThreshold));
 
   // User & preferences state
-  const [userName, setUserName] = useState(settings.userProfile.name);
-  const [userEmail, setUserEmail] = useState(settings.userProfile.email);
-  const [userPhone, setUserPhone] = useState(settings.userProfile.phone);
-  const [userRole, setUserRole] = useState<UserProfile['role']>(settings.userProfile.role);
+  const [userName, setUserName] = useState(effectiveUserProfile.name);
+  const [userEmail, setUserEmail] = useState(effectiveUserProfile.email);
+  const [userPhone, setUserPhone] = useState(effectiveUserProfile.phone);
+  const [userRole, setUserRole] = useState<UserProfile['role']>(effectiveUserProfile.role);
   const [showOutOfStockInPos, setShowOutOfStockInPos] = useState(
     settings.preferences.showOutOfStockInPos
   );
@@ -101,6 +109,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
     resolveNotificationPreferences(settings.preferences.notifications)
   );
+
+  useEffect(() => {
+    setUserName(effectiveUserProfile.name);
+    setUserEmail(effectiveUserProfile.email);
+    setUserPhone(effectiveUserProfile.phone);
+    setUserRole(effectiveUserProfile.role);
+  }, [
+    authUserId,
+    effectiveUserProfile.name,
+    effectiveUserProfile.email,
+    effectiveUserProfile.phone,
+    effectiveUserProfile.role,
+  ]);
 
   useEffect(() => {
     setNotifPrefs(resolveNotificationPreferences(settings.preferences.notifications));
@@ -124,12 +145,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     };
     setNotifPrefs(next);
     try {
-      await saveUserAndPreferencesOffline(settings.userProfile, {
-        ...settings.preferences,
-        autoSync: true,
-        theme: themePreference,
-        notifications: next,
-      });
+      await saveUserAndPreferencesOffline(
+        effectiveUserProfile,
+        {
+          ...settings.preferences,
+          autoSync: true,
+          theme: themePreference,
+          notifications: next,
+        },
+        {
+          authUserId: authUserId ?? null,
+          activeBusinessId: business.id,
+        }
+      );
       if (key === 'soundEnabled' && next.soundEnabled) {
         unlockAudio();
       }
@@ -208,7 +236,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         theme: themePreference,
         notifications: notifPrefs,
       };
-      await saveUserAndPreferencesOffline(profile, prefs);
+      await saveUserAndPreferencesOffline(profile, prefs, {
+        authUserId: authUserId ?? null,
+        activeBusinessId: business.id,
+      });
+      onProfileUpdated?.(profile);
+      if (isAuthenticated && authUserId) {
+        updateOwnCloudProfile(authUserId, {
+          fullName: profile.name,
+          phone: profile.phone,
+        }).catch(() => {
+          // Best-effort cloud profile update; local cache remains scoped to authUserId
+        });
+      }
       notify('success', 'Preferences Saved', 'User profile and app preferences updated.');
     } catch (err) {
       notify('error', 'Save Failed', err instanceof Error ? err.message : 'Error');

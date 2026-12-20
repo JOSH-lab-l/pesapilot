@@ -131,22 +131,41 @@ async function ensureCloudBootstrap(userId: string, email: string | null): Promi
   if (!supabase) return;
 
   const settings = await db.settings.get('app_settings');
-  const activeBizId = settings?.activeBusinessId;
+  const scopedProfile =
+    settings?.userProfilesById?.[userId]?.userId === userId
+      ? settings.userProfilesById[userId]
+      : null;
+  const activeBizId =
+    settings?.cloudUserId === userId
+      ? settings.activeBusinessId
+      : scopedProfile?.businessId ?? null;
 
-  // 1. Ensure user profile row exists in public.users
-  const { error: userErr } = await supabase.from('users').upsert(
-    {
-      id: userId,
-      email: email ?? settings?.userProfile.email ?? '',
-      full_name: settings?.userProfile.name ?? 'Business Owner',
-      phone: settings?.userProfile.phone ?? '',
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'id' }
-  );
-  if (userErr) throw new Error(`User profile sync error: ${userErr.message}`);
+  // 1. Ensure user profile row exists in public.users strictly using this user's own data
+  const { data: existingUser } = await supabase
+    .from('users')
+    .select('id, full_name, phone')
+    .eq('id', userId)
+    .maybeSingle();
 
-  // 2. Ensure active business exists in public.businesses (trigger creates owner membership)
+  if (!existingUser) {
+    const fallbackName =
+      scopedProfile?.name?.trim() ||
+      (email ? email.split('@')[0] : '') ||
+      'Business Owner';
+    const { error: userErr } = await supabase.from('users').upsert(
+      {
+        id: userId,
+        email: email ?? scopedProfile?.email ?? '',
+        full_name: fallbackName,
+        phone: scopedProfile?.phone ?? '',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (userErr) throw new Error(`User profile sync error: ${userErr.message}`);
+  }
+
+  // 2. Ensure active business exists in public.businesses (only if owned/scoped to this user)
   if (activeBizId) {
     const biz = await db.businesses.get(activeBizId);
     if (biz) {

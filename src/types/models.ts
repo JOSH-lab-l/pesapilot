@@ -277,10 +277,17 @@ export interface AppPreferences {
   notifications?: NotificationPreferences;
 }
 
+export interface ScopedUserProfile extends UserProfile {
+  userId: string;
+  businessId: string | null;
+  updatedAt: string;
+}
+
 export interface AppSettings {
   id: 'app_settings';
   activeBusinessId: string;
   userProfile: UserProfile;
+  userProfilesById?: Record<string, ScopedUserProfile>;
   preferences: AppPreferences;
   lastSyncedAt: string | null;
   lastSyncError: string | null;

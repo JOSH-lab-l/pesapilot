@@ -2,9 +2,16 @@ import type { User } from '@supabase/supabase-js';
 import { db } from '../db/database';
 import { getSupabaseClient } from '../lib/supabase';
 import { pullFromSupabase } from './syncEngine';
-import type { CurrencyCode, UserProfile } from '../types/models';
+import type { CurrencyCode, ScopedUserProfile, UserProfile } from '../types/models';
 
 export type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
+
+export const DEFAULT_GUEST_PROFILE: UserProfile = {
+  name: 'Business Owner',
+  email: '',
+  phone: '',
+  role: 'Owner',
+};
 
 export interface PasswordValidationResult {
   valid: boolean;
@@ -21,6 +28,57 @@ export interface WorkspaceResolutionResult {
   role: UserProfile['role'];
   isPlatformAdmin: boolean;
   createdNewBusiness: boolean;
+  userProfile: ScopedUserProfile;
+  stale?: boolean;
+}
+
+function deriveFallbackNameFromEmail(email: string | null | undefined): string {
+  if (!email) return 'Business Owner';
+  const local = email.split('@')[0]?.trim() ?? '';
+  if (!local) return 'Business Owner';
+  const words = local
+    .split(/[._-]+/)
+    .map((w) => w.replace(/\d+$/g, '').trim())
+    .filter(Boolean);
+  if (words.length === 0) return 'Business Owner';
+  return words
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ');
+}
+
+function readMetadataFullName(user: User): string {
+  const fullName =
+    typeof user.user_metadata?.full_name === 'string'
+      ? user.user_metadata.full_name.trim()
+      : '';
+  if (fullName) return fullName;
+  const altName =
+    typeof user.user_metadata?.name === 'string' ? user.user_metadata.name.trim() : '';
+  return altName;
+}
+
+/**
+ * Derives an immediate, safe in-memory profile strictly from the authenticated
+ * Supabase user and that specific user's cached profile (never another user's).
+ */
+export function deriveProfileFromAuthUser(
+  user: User,
+  cachedForUser?: ScopedUserProfile | null
+): UserProfile {
+  const validCached = cachedForUser && cachedForUser.userId === user.id ? cachedForUser : null;
+  const metaName = readMetadataFullName(user);
+  const name =
+    validCached?.name?.trim() ||
+    metaName ||
+    deriveFallbackNameFromEmail(user.email);
+
+  return {
+    name,
+    email: user.email ?? validCached?.email ?? '',
+    phone: validCached?.phone ?? '',
+    role: validCached?.role ?? 'Owner',
+  };
 }
 
 export function validateEmail(email: string): boolean {
@@ -217,23 +275,61 @@ export async function updateAccountPassword(newPassword: string): Promise<void> 
   if (error) throw error;
 }
 
-export async function signOutUser(): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    await supabase.auth.signOut();
-  }
-  await db.settings.update('app_settings', {
+/**
+ * Clears active user-specific identity from settings without deleting legitimate
+ * business records, notifications, or pending offline sync operations.
+ */
+export async function clearLocalSessionIdentity(): Promise<void> {
+  const existing = await db.settings.get('app_settings');
+  if (!existing) return;
+  await db.settings.put({
+    ...existing,
     cloudUserId: null,
     cloudEmail: null,
+    userProfile: { ...DEFAULT_GUEST_PROFILE },
   });
+}
+
+export async function updateOwnCloudProfile(
+  authUserId: string,
+  profile: { fullName: string; phone: string }
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { data } = await supabase.auth.getSession();
+  if (data.session?.user?.id !== authUserId) return;
+
+  await supabase
+    .from('users')
+    .update({
+      full_name: profile.fullName.trim(),
+      phone: profile.phone.trim(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', authUserId);
+}
+
+export async function signOutUser(): Promise<void> {
+  const supabase = getSupabaseClient();
+  try {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+  } finally {
+    await clearLocalSessionIdentity();
+  }
 }
 
 /**
  * Ensures the authenticated user's profile and business workspace exist in Supabase
- * without creating duplicate businesses on retries, and maps their authoritative
- * membership role into local app settings.
+ * without leaking or reusing any previous user's cached profile or role.
+ * Supports `shouldCommit` to safely discard results when accounts switch rapidly.
  */
-export async function resolveAndSyncUserWorkspace(user: User): Promise<WorkspaceResolutionResult> {
+export async function resolveAndSyncUserWorkspace(
+  user: User,
+  options?: { shouldCommit?: () => boolean }
+): Promise<WorkspaceResolutionResult> {
+  const shouldCommit = options?.shouldCommit ?? (() => true);
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Authentication service is not configured.');
@@ -241,28 +337,103 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
 
   const isPlatformAdmin = isTrustedPlatformAdmin(user);
   const settings = await db.settings.get('app_settings');
-  const metaFullName =
-    typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim() : '';
+  const cachedForThisUser =
+    settings?.userProfilesById?.[user.id]?.userId === user.id
+      ? settings.userProfilesById[user.id]
+      : null;
+
+  const metaFullName = readMetadataFullName(user);
   const metaBusinessName =
     typeof user.user_metadata?.business_name === 'string'
       ? user.user_metadata.business_name.trim()
       : '';
 
-  const resolvedName = metaFullName || settings?.userProfile.name || 'Business Owner';
+  // 1. Fetch this authenticated user's own authoritative profile row from public.users
+  // (RLS-scoped strictly to auth.uid()). Never read or fall back to unscoped settings.userProfile.
+  const { data: existingCloudProfile, error: profileFetchErr } = await supabase
+    .from('users')
+    .select('id, email, full_name, phone')
+    .eq('id', user.id)
+    .maybeSingle();
 
-  // 1. Ensure public.users profile exists (never write privileged role columns here)
-  const { error: userErr } = await supabase.from('users').upsert(
-    {
-      id: user.id,
-      email: user.email ?? '',
-      full_name: resolvedName,
-      phone: settings?.userProfile.phone ?? '',
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'id' }
-  );
-  if (userErr) {
-    throw new Error(`Unable to sync user profile: ${userErr.message}`);
+  if (profileFetchErr) {
+    throw new Error(`Unable to load user profile: ${profileFetchErr.message}`);
+  }
+
+  if (!shouldCommit()) {
+    const staleProfile: ScopedUserProfile = {
+      userId: user.id,
+      ...deriveProfileFromAuthUser(user, cachedForThisUser),
+      businessId: cachedForThisUser?.businessId ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+    return {
+      businessId: cachedForThisUser?.businessId ?? '',
+      businessName: '',
+      role: staleProfile.role,
+      isPlatformAdmin,
+      createdNewBusiness: false,
+      userProfile: staleProfile,
+      stale: true,
+    };
+  }
+
+  const resolvedName =
+    (typeof existingCloudProfile?.full_name === 'string'
+      ? existingCloudProfile.full_name.trim()
+      : '') ||
+    metaFullName ||
+    cachedForThisUser?.name?.trim() ||
+    deriveFallbackNameFromEmail(user.email);
+
+  const resolvedPhone =
+    (typeof existingCloudProfile?.phone === 'string' ? existingCloudProfile.phone : '') ||
+    cachedForThisUser?.phone ||
+    '';
+
+  const resolvedEmail = user.email ?? existingCloudProfile?.email ?? cachedForThisUser?.email ?? '';
+
+  // Ensure public.users row exists/matches this user ONLY (never writes role/admin columns
+  // and never overwrites with another user's cached name or phone).
+  if (
+    !existingCloudProfile ||
+    !existingCloudProfile.full_name?.trim() ||
+    existingCloudProfile.email !== resolvedEmail
+  ) {
+    const { error: userErr } = await supabase.from('users').upsert(
+      {
+        id: user.id,
+        email: resolvedEmail,
+        full_name: resolvedName,
+        phone: resolvedPhone,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (userErr) {
+      throw new Error(`Unable to sync user profile: ${userErr.message}`);
+    }
+  }
+
+  if (!shouldCommit()) {
+    const staleProfile: ScopedUserProfile = {
+      userId: user.id,
+      name: resolvedName,
+      email: resolvedEmail,
+      phone: resolvedPhone,
+      role: cachedForThisUser?.role ?? 'Owner',
+      businessId: cachedForThisUser?.businessId ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+    return {
+      businessId: cachedForThisUser?.businessId ?? '',
+      businessName: '',
+      role: staleProfile.role,
+      isPlatformAdmin,
+      createdNewBusiness: false,
+      userProfile: staleProfile,
+      stale: true,
+    };
   }
 
   // 2. Check existing active memberships for this user (RLS-scoped to auth.uid())
@@ -281,9 +452,15 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
   let createdNewBusiness = false;
 
   if (memberships && memberships.length > 0) {
-    // Prefer currently active local business if the user is already a member of it
+    // Only prefer a previous business ID if it belonged to THIS authenticated user.
+    const sameUserPreferredBizId =
+      settings?.cloudUserId === user.id
+        ? settings.activeBusinessId
+        : cachedForThisUser?.businessId ?? null;
     const preferred =
-      memberships.find((m) => m.business_id === settings?.activeBusinessId) ?? memberships[0];
+      (sameUserPreferredBizId
+        ? memberships.find((m) => m.business_id === sameUserPreferredBizId)
+        : undefined) ?? memberships[0];
     targetBusinessId = preferred.business_id;
     membershipRole = mapMembershipRole(preferred.role);
   } else {
@@ -307,11 +484,33 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
       // Create exactly one deterministic business workspace for this new owner.
       // The Postgres trigger `trg_business_owner_membership` enrolls them as 'owner'.
       const deterministicId = getDeterministicOwnerBusinessId(user.id);
-      const localBiz = settings?.activeBusinessId
-        ? await db.businesses.get(settings.activeBusinessId)
-        : undefined;
+      const localBiz =
+        settings?.activeBusinessId && settings?.cloudUserId === user.id
+          ? await db.businesses.get(settings.activeBusinessId)
+          : undefined;
       const now = new Date().toISOString();
       const newBizName = metaBusinessName || localBiz?.name || 'My Business';
+
+      if (!shouldCommit()) {
+        const staleProfile: ScopedUserProfile = {
+          userId: user.id,
+          name: resolvedName,
+          email: resolvedEmail,
+          phone: resolvedPhone,
+          role: 'Owner',
+          businessId: deterministicId,
+          updatedAt: now,
+        };
+        return {
+          businessId: deterministicId,
+          businessName: newBizName,
+          role: 'Owner',
+          isPlatformAdmin,
+          createdNewBusiness: false,
+          userProfile: staleProfile,
+          stale: true,
+        };
+      }
 
       const { error: createErr } = await supabase.from('businesses').insert({
         id: deterministicId,
@@ -321,7 +520,7 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
         category: localBiz?.category ?? 'Retail & General Trade',
         address: localBiz?.address ?? '',
         phone: localBiz?.phone ?? '',
-        email: user.email ?? localBiz?.email ?? '',
+        email: resolvedEmail || localBiz?.email || '',
         tax_id: localBiz?.taxId ?? '',
         currency: localBiz?.currency ?? 'UGX',
         default_low_stock_threshold: localBiz?.defaultLowStockThreshold ?? 5,
@@ -329,7 +528,6 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
       });
 
       if (createErr) {
-        // Handle unique conflict on retry cleanly by checking if row already exists
         if (createErr.code !== '23505') {
           throw new Error(`Unable to create business workspace: ${createErr.message}`);
         }
@@ -354,6 +552,28 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
   }
 
   const businessName = cloudBiz?.name ?? metaBusinessName ?? 'My Business';
+  const nowIso = new Date().toISOString();
+  const scopedProfile: ScopedUserProfile = {
+    userId: user.id,
+    name: resolvedName,
+    email: resolvedEmail,
+    phone: resolvedPhone,
+    role: membershipRole,
+    businessId: targetBusinessId,
+    updatedAt: nowIso,
+  };
+
+  if (!shouldCommit()) {
+    return {
+      businessId: targetBusinessId,
+      businessName,
+      role: membershipRole,
+      isPlatformAdmin,
+      createdNewBusiness,
+      userProfile: scopedProfile,
+      stale: true,
+    };
+  }
 
   if (cloudBiz) {
     const previousLocalBizId = settings?.activeBusinessId;
@@ -373,8 +593,7 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
       syncStatus: 'synced',
     });
 
-    // If this was a fresh user with unsynced local starter data under a temporary local ID,
-    // keep those local records intact by not deleting them from IndexedDB.
+    // Keep any existing local records intact — only move default empty categories.
     if (previousLocalBizId && previousLocalBizId !== cloudBiz.id && createdNewBusiness) {
       const localProducts = await db.products.where('businessId').equals(previousLocalBizId).count();
       const localSales = await db.sales.where('businessId').equals(previousLocalBizId).count();
@@ -387,24 +606,29 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
     }
   }
 
-  // 4. Update local settings with verified session & membership role
-  if (settings) {
+  // 4. Re-read latest settings right before committing to preserve concurrent preferences
+  const latestSettings = await db.settings.get('app_settings');
+  if (latestSettings && shouldCommit()) {
     await db.settings.put({
-      ...settings,
+      ...latestSettings,
       activeBusinessId: targetBusinessId,
       cloudUserId: user.id,
       cloudEmail: user.email ?? null,
       userProfile: {
-        ...settings.userProfile,
-        name: resolvedName,
-        email: user.email ?? settings.userProfile.email,
-        role: membershipRole,
+        name: scopedProfile.name,
+        email: scopedProfile.email,
+        phone: scopedProfile.phone,
+        role: scopedProfile.role,
+      },
+      userProfilesById: {
+        ...(latestSettings.userProfilesById ?? {}),
+        [user.id]: scopedProfile,
       },
     });
   }
 
   // 5. Pull authorized cloud records for existing businesses (best-effort)
-  if (!createdNewBusiness) {
+  if (!createdNewBusiness && shouldCommit()) {
     try {
       await pullFromSupabase(targetBusinessId);
     } catch {
@@ -418,5 +642,6 @@ export async function resolveAndSyncUserWorkspace(user: User): Promise<Workspace
     role: membershipRole,
     isPlatformAdmin,
     createdNewBusiness,
+    userProfile: scopedProfile,
   };
 }
