@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
@@ -42,11 +42,35 @@ interface DashboardPageProps {
   onNavigateTarget: (target: Omit<NavigationTarget, 'nonce'>) => void;
 }
 
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+export interface TimeGreeting {
+  text: string;
+  emoji: string;
+}
+
+export function getTimeGreeting(now: Date = new Date()): TimeGreeting {
+  const hour = now.getHours();
+  if (hour < 12) return { text: 'Good morning', emoji: '☀️' };
+  if (hour < 16) return { text: 'Good afternoon', emoji: '🌤️' };
+  if (hour < 21) return { text: 'Good evening', emoji: '🌆' };
+  return { text: 'Good night', emoji: '🌙' };
+}
+
+export function getMsUntilNextGreetingChange(now: Date = new Date()): number {
+  const hour = now.getHours();
+  const next = new Date(now);
+
+  if (hour < 12) {
+    next.setHours(12, 0, 0, 0);
+  } else if (hour < 16) {
+    next.setHours(16, 0, 0, 0);
+  } else if (hour < 21) {
+    next.setHours(21, 0, 0, 0);
+  } else {
+    next.setDate(next.getDate() + 1);
+    next.setHours(0, 0, 0, 0);
+  }
+
+  return Math.max(250, next.getTime() - now.getTime() + 50);
 }
 
 function getFirstName(fullName: string): string {
@@ -100,6 +124,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   });
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
   const [seeding, setSeeding] = useState(false);
+  const [greeting, setGreeting] = useState<TimeGreeting>(() => getTimeGreeting());
+
+  useEffect(() => {
+    let timeoutId: number | undefined;
+    let cancelled = false;
+
+    const syncAndSchedule = () => {
+      if (cancelled) return;
+      const now = new Date();
+      const nextGreeting = getTimeGreeting(now);
+      setGreeting((prev) =>
+        prev.text === nextGreeting.text && prev.emoji === nextGreeting.emoji
+          ? prev
+          : nextGreeting
+      );
+
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
+      // Schedule right after the next period boundary, capped at 1 hour to stay
+      // accurate after device sleep, DST transitions, or system clock changes.
+      const delay = Math.min(getMsUntilNextGreetingChange(now), 60 * 60 * 1000);
+      timeoutId = window.setTimeout(syncAndSchedule, delay);
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncAndSchedule();
+      }
+    };
+
+    syncAndSchedule();
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, []);
 
   const productsQuery = useLiveQuery(
     () =>
@@ -260,7 +328,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return <DashboardSkeleton />;
   }
 
-  const greeting = getTimeGreeting();
   const firstName = getFirstName(userName);
 
   return (
@@ -273,7 +340,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               {business.name}
             </p>
             <h2 className="font-display text-lg font-bold tracking-tight text-[#0F2544] sm:text-xl dark:text-slate-100">
-              {greeting}, {firstName}
+              {greeting.text}, {firstName}{' '}
+              <span aria-hidden="true">{greeting.emoji}</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {metrics.lowStockProducts.length > 0
