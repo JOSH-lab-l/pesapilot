@@ -217,6 +217,15 @@ async function ensureCloudBootstrap(userId: string, email: string | null): Promi
         );
         if (catErr) throw new Error(`Category sync error: ${catErr.message}`);
         for (const c of pendingCats) {
+          if (!c.deletedAt) {
+            const targetTable = c.type === 'product' ? 'products' : 'expenses';
+            const { error: propErr } = await supabase
+              .from(targetTable)
+              .update({ category_name: c.name })
+              .eq('business_id', c.businessId)
+              .eq('category_id', c.id);
+            if (propErr) throw new Error(`Category rename sync error: ${propErr.message}`);
+          }
           await db.categories.update(c.id, { syncStatus: 'synced' });
         }
       }
@@ -343,6 +352,15 @@ async function dispatchSyncOperation(item: SyncQueueItem, userId: string): Promi
       { onConflict: 'id' }
     );
     if (error) throw new Error(error.message);
+    if (!category.deletedAt) {
+      const targetTable = category.type === 'product' ? 'products' : 'expenses';
+      const { error: propErr } = await supabase
+        .from(targetTable)
+        .update({ category_name: category.name })
+        .eq('business_id', category.businessId)
+        .eq('category_id', category.id);
+      if (propErr) throw new Error(propErr.message);
+    }
   } else if (item.entityType === 'product') {
     if (item.action === 'delete') {
       const payload = item.payload as { id: string; deletedAt: string };
@@ -764,16 +782,34 @@ export async function pullFromSupabase(businessId: string): Promise<{
         pulledCount++;
       }
 
+      const latestCategories = await db.categories
+        .where('businessId')
+        .equals(targetBusinessId)
+        .toArray();
+      const catNameById = new Map<string, string>();
+      for (const c of latestCategories) {
+        if (!c.deletedAt) {
+          catNameById.set(c.id, c.name);
+        }
+      }
+
       for (const row of prodRes.data ?? []) {
         const local = await db.products.get(row.id);
-        if (local && local.syncStatus === 'pending') continue;
+        if (local && local.syncStatus === 'pending') {
+          const resolvedName = local.categoryId ? catNameById.get(local.categoryId) : undefined;
+          if (resolvedName && local.categoryName !== resolvedName) {
+            await db.products.update(row.id, { categoryName: resolvedName });
+          }
+          continue;
+        }
+        const resolvedName = row.category_id ? catNameById.get(row.category_id) : undefined;
         await db.products.put({
           id: row.id,
           businessId: row.business_id,
           sku: row.sku ?? '',
           name: row.name,
           categoryId: row.category_id ?? '',
-          categoryName: row.category_name ?? 'General Merchandise',
+          categoryName: resolvedName ?? row.category_name ?? 'General Merchandise',
           unit: row.unit ?? 'pcs',
           purchasePrice: Number(row.purchase_price),
           sellingPrice: Number(row.selling_price),
@@ -837,13 +873,20 @@ export async function pullFromSupabase(businessId: string): Promise<{
 
       for (const row of expRes.data ?? []) {
         const local = await db.expenses.get(row.id);
-        if (local && local.syncStatus === 'pending') continue;
+        if (local && local.syncStatus === 'pending') {
+          const resolvedName = local.categoryId ? catNameById.get(local.categoryId) : undefined;
+          if (resolvedName && local.categoryName !== resolvedName) {
+            await db.expenses.update(row.id, { categoryName: resolvedName });
+          }
+          continue;
+        }
+        const resolvedName = row.category_id ? catNameById.get(row.category_id) : undefined;
         await db.expenses.put({
           id: row.id,
           businessId: row.business_id,
           title: row.title,
           categoryId: row.category_id ?? '',
-          categoryName: row.category_name ?? 'Other Expenses',
+          categoryName: resolvedName ?? row.category_name ?? 'Other Expenses',
           amount: Number(row.amount),
           expenseDate: row.expense_date,
           paymentMethod: row.payment_method as PaymentMethod,

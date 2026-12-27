@@ -68,6 +68,24 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
     [business.id],
     []
   );
+  const categories = useLiveQuery(
+    () =>
+      db.categories
+        .where('businessId')
+        .equals(business.id)
+        .filter((c) => !c.deletedAt)
+        .toArray(),
+    [business.id],
+    []
+  );
+
+  const categoryNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of categories) {
+      map.set(c.id, c.name);
+    }
+    return map;
+  }, [categories]);
 
   const { startMs, endMs } = useMemo(() => getDateRangeBounds(dateFilter), [dateFilter]);
 
@@ -138,14 +156,16 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
     const totalExp = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
     const map = new Map<string, { category: string; count: number; amount: number }>();
     for (const e of filteredExpenses) {
-      const curr = map.get(e.categoryName) ?? {
-        category: e.categoryName,
+      const catLabel =
+        (e.categoryId && categoryNameById.get(e.categoryId)) || e.categoryName;
+      const curr = map.get(catLabel) ?? {
+        category: catLabel,
         count: 0,
         amount: 0,
       };
       curr.count += 1;
       curr.amount += e.amount;
-      map.set(e.categoryName, curr);
+      map.set(catLabel, curr);
     }
     return {
       totalExp,
@@ -156,7 +176,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
         }))
         .sort((a, b) => b.amount - a.amount),
     };
-  }, [filteredExpenses]);
+  }, [filteredExpenses, categoryNameById]);
 
   // 3. Profit & Loss Summary
   const pnl = useMemo(() => {
@@ -195,6 +215,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
         totalUnits += p.stockQuantity;
         return {
           ...p,
+          categoryName:
+            (p.categoryId && categoryNameById.get(p.categoryId)) || p.categoryName,
           costVal,
           retailVal,
           potentialProfit: retailVal - costVal,
@@ -203,7 +225,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ business }) => {
       .sort((a, b) => b.costVal - a.costVal);
 
     return { totalCost, totalRetail, totalUnits, expectedMargin: totalRetail - totalCost, rows };
-  }, [products]);
+  }, [products, categoryNameById]);
 
   // 5. Best-Selling Products
   const bestSellers = useMemo(() => {

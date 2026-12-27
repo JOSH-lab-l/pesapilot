@@ -247,6 +247,10 @@ export async function deleteProductOffline(businessId: string, productId: string
   });
 }
 
+function normalizeCategoryKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
 export async function saveCategoryOffline(
   businessId: string,
   name: string,
@@ -254,19 +258,36 @@ export async function saveCategoryOffline(
 ): Promise<Category> {
   const cleanName = name.trim();
   if (!cleanName) throw new Error('Category name cannot be empty.');
+  const key = normalizeCategoryKey(cleanName);
   const now = new Date().toISOString();
-  const category: Category = {
-    id: generateId(),
-    businessId,
-    name: cleanName,
-    type,
-    createdAt: now,
-    updatedAt: now,
-    deletedAt: null,
-    syncStatus: 'pending',
-  };
 
-  await db.transaction('rw', [db.categories, db.syncQueue], async () => {
+  return db.transaction('rw', [db.categories, db.syncQueue], async () => {
+    const existingDuplicate = await db.categories
+      .where('businessId')
+      .equals(businessId)
+      .filter(
+        (c) =>
+          c.type === type &&
+          !c.deletedAt &&
+          normalizeCategoryKey(c.name) === key
+      )
+      .first();
+
+    if (existingDuplicate) {
+      throw new Error(`A category named "${existingDuplicate.name}" already exists.`);
+    }
+
+    const category: Category = {
+      id: generateId(),
+      businessId,
+      name: cleanName,
+      type,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      syncStatus: 'pending',
+    };
+
     await db.categories.put(category);
     await db.syncQueue.add({
       operationId: generateId(),
@@ -282,8 +303,92 @@ export async function saveCategoryOffline(
       createdAt: now,
       updatedAt: now,
     });
+    return category;
   });
-  return category;
+}
+
+export async function renameCategoryOffline(
+  businessId: string,
+  categoryId: string,
+  nextName: string
+): Promise<Category> {
+  const cleanName = nextName.trim();
+  if (!cleanName) throw new Error('Category name cannot be empty.');
+  const key = normalizeCategoryKey(cleanName);
+  const now = new Date().toISOString();
+
+  return db.transaction(
+    'rw',
+    [db.categories, db.products, db.expenses, db.syncQueue],
+    async () => {
+      const existing = await db.categories.get(categoryId);
+      if (!existing || existing.deletedAt || existing.businessId !== businessId) {
+        throw new Error('Category not found.');
+      }
+
+      const duplicate = await db.categories
+        .where('businessId')
+        .equals(businessId)
+        .filter(
+          (c) =>
+            c.id !== categoryId &&
+            c.type === existing.type &&
+            !c.deletedAt &&
+            normalizeCategoryKey(c.name) === key
+        )
+        .first();
+
+      if (duplicate) {
+        throw new Error(`A category named "${duplicate.name}" already exists.`);
+      }
+
+      if (existing.name === cleanName) {
+        return existing;
+      }
+
+      const updated: Category = {
+        ...existing,
+        name: cleanName,
+        updatedAt: now,
+        syncStatus: 'pending',
+      };
+
+      await db.categories.put(updated);
+
+      // Update denormalized categoryName on linked records in this business without
+      // mutating stock quantities, prices, timestamps, or product syncStatus.
+      if (existing.type === 'product') {
+        await db.products
+          .where('businessId')
+          .equals(businessId)
+          .filter((p) => p.categoryId === categoryId)
+          .modify({ categoryName: cleanName });
+      } else {
+        await db.expenses
+          .where('businessId')
+          .equals(businessId)
+          .filter((e) => e.categoryId === categoryId)
+          .modify({ categoryName: cleanName });
+      }
+
+      await db.syncQueue.add({
+        operationId: generateId(),
+        businessId,
+        entityType: 'category',
+        entityId: updated.id,
+        action: 'upsert',
+        payload: { category: updated },
+        status: 'pending',
+        attempts: 0,
+        lastError: null,
+        nextRetryAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      return updated;
+    }
+  );
 }
 
 export interface RecordSaleInput {
