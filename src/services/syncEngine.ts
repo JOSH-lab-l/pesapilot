@@ -16,10 +16,7 @@ import type {
   SyncQueueItem,
 } from '../types/models';
 import { generateId } from '../utils/formatters';
-import {
-  evaluateInventoryAlertsForBusiness,
-  notifySyncConflict,
-} from './notificationService';
+import { evaluateInventoryAlertsForBusiness } from './notificationService';
 
 export interface SyncRunResult {
   mode: 'local_only' | 'supabase';
@@ -619,11 +616,6 @@ export async function runSyncCycle(options?: {
             ? `Stock conflict preserved in queue (not discarded): ${msg}`
             : msg
         );
-        if (isConflict) {
-          notifySyncConflict(item.businessId, item.operationId, item.entityType, msg).catch(() => {
-            // Never interrupt sync loop if local notification insert fails
-          });
-        }
         failedCount++;
       }
     }

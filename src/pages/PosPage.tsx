@@ -12,10 +12,7 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { useToast } from '../components/ToastProvider';
 import { db } from '../db/database';
 import { recordSaleOffline, type RecordedSaleResult } from '../db/operations';
-import {
-  evaluateInventoryAlertsForBusiness,
-  notifySaleCompleted,
-} from '../services/notificationService';
+import { evaluateInventoryAlertsForBusiness } from '../services/notificationService';
 import type {
   BusinessProfile,
   CartItem,
@@ -30,7 +27,6 @@ interface PosPageProps {
   business: BusinessProfile;
   cashierName: string;
   receiptFooter: string;
-  showOutOfStock: boolean;
 }
 
 const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
@@ -45,7 +41,6 @@ export const PosPage: React.FC<PosPageProps> = ({
   business,
   cashierName,
   receiptFooter,
-  showOutOfStock,
 }) => {
   const { notify } = useToast();
   const [search, setSearch] = useState('');
@@ -87,14 +82,13 @@ export const PosPage: React.FC<PosPageProps> = ({
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (!showOutOfStock && p.stockQuantity <= 0) return false;
       if (selectedCategory !== 'all' && p.categoryId !== selectedCategory) return false;
       if (q && !p.name.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [products, search, selectedCategory, showOutOfStock]);
+  }, [products, search, selectedCategory]);
 
   const totals = useMemo(() => {
     const subtotal = cart.reduce((sum, item) => sum + item.product.sellingPrice * item.quantity, 0);
@@ -149,6 +143,14 @@ export const PosPage: React.FC<PosPageProps> = ({
         return prev.filter((c) => c.product.id !== productId);
       }
       if (nextQty > freshProduct.stockQuantity) {
+        if (freshProduct.stockQuantity <= 0) {
+          notify(
+            'error',
+            'Out of Stock',
+            `${freshProduct.name} is no longer available and was removed from the cart.`
+          );
+          return prev.filter((c) => c.product.id !== productId);
+        }
         notify(
           'error',
           'Insufficient Stock',
@@ -169,6 +171,22 @@ export const PosPage: React.FC<PosPageProps> = ({
   const handleConfirmSale = async () => {
     if (cart.length === 0) {
       notify('error', 'Empty Cart', 'Select at least one product to complete a sale.');
+      return;
+    }
+
+    const unavailableItem = cart.find((item) => {
+      const freshProduct = products.find((p) => p.id === item.product.id);
+      return !freshProduct || freshProduct.stockQuantity <= 0 || item.quantity > freshProduct.stockQuantity;
+    });
+    if (unavailableItem) {
+      const freshProduct = products.find((p) => p.id === unavailableItem.product.id);
+      notify(
+        'error',
+        'Unavailable Stock',
+        freshProduct && freshProduct.stockQuantity <= 0
+          ? `${freshProduct.name} is out of stock. Remove it from the cart before completing this sale.`
+          : `${unavailableItem.product.name} does not have enough available stock.`
+      );
       return;
     }
 
@@ -209,8 +227,6 @@ export const PosPage: React.FC<PosPageProps> = ({
       setPaymentMethod('cash');
       setPaymentStatus('paid');
       setCompletedSale(result);
-      const soldItemCount = result.items.reduce((sum, it) => sum + it.quantity, 0);
-      await notifySaleCompleted(business.id, result.sale, soldItemCount, business.currency);
       await evaluateInventoryAlertsForBusiness(business.id);
       notify(
         'success',
@@ -277,6 +293,7 @@ export const PosPage: React.FC<PosPageProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {filteredProducts.map((product) => {
               const outOfStock = product.stockQuantity <= 0;
+              const lowStock = !outOfStock && product.stockQuantity <= product.lowStockAlert;
               const inCartQty = cart.find((c) => c.product.id === product.id)?.quantity ?? 0;
 
               return (
@@ -284,47 +301,66 @@ export const PosPage: React.FC<PosPageProps> = ({
                   key={product.id}
                   type="button"
                   disabled={outOfStock}
+                  aria-disabled={outOfStock}
                   onClick={() => addToCart(product)}
                   className={`flex flex-col justify-between rounded-xl border p-4 text-left transition-colors ${
                     outOfStock
-                      ? 'cursor-not-allowed border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-[#0E1729] opacity-60'
+                      ? 'cursor-not-allowed border-dashed border-slate-300 bg-slate-50/90 opacity-75 dark:border-slate-700/80 dark:bg-[#0D1526]/80'
                       : inCartQty > 0
-                      ? 'border-teal-600 dark:border-teal-500 bg-teal-50/40 dark:bg-teal-950/30 hover:bg-teal-50/70 dark:hover:bg-teal-950/45'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] hover:border-teal-500 dark:hover:border-teal-500 hover:bg-slate-50/50 dark:hover:bg-[#162238]/70'
+                      ? 'border-teal-600 bg-teal-50/40 hover:bg-teal-50/70 dark:border-teal-500 dark:bg-teal-950/30 dark:hover:bg-teal-950/45'
+                      : 'border-slate-200 bg-white hover:border-teal-500 hover:bg-slate-50/50 dark:border-slate-800 dark:bg-[#111B2E] dark:hover:border-teal-500 dark:hover:bg-[#162238]/70'
                   }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs text-slate-500 dark:text-slate-400">{product.categoryName}</span>
-                      {inCartQty > 0 && (
-                        <span className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-400 tabular-nums">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {product.categoryName}
+                      </span>
+                      {inCartQty > 0 && !outOfStock && (
+                        <span className="font-mono text-xs font-semibold text-teal-700 tabular-nums dark:text-teal-400">
                           {inCartQty} in cart
                         </span>
                       )}
                     </div>
-                    <h3 className="mt-1 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
+                    <h3
+                      className={`mt-1 font-display text-sm font-semibold line-clamp-2 ${
+                        outOfStock
+                          ? 'text-slate-500 dark:text-slate-400'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
                       {product.name}
                     </h3>
                     {product.sku && (
-                      <p className="mt-0.5 font-mono text-[11px] text-slate-400 dark:text-slate-500">{product.sku}</p>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-400 dark:text-slate-500">
+                        {product.sku}
+                      </p>
                     )}
                   </div>
 
-                  <div className="mt-4 flex items-baseline justify-between border-t border-slate-100 dark:border-slate-800 pt-2.5">
-                    <span className="font-mono text-sm font-bold text-[#0F2544] dark:text-slate-100 tabular-nums">
-                      {formatCurrency(product.sellingPrice, business.currency)}
-                    </span>
+                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
                     <span
-                      className={`font-mono text-xs tabular-nums ${
+                      className={`font-mono text-sm font-bold tabular-nums ${
                         outOfStock
-                          ? 'font-semibold text-red-600 dark:text-red-400'
-                          : product.stockQuantity <= product.lowStockAlert
-                          ? 'text-amber-700 dark:text-amber-400'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-slate-400 dark:text-slate-500'
+                          : 'text-[#0F2544] dark:text-slate-100'
                       }`}
                     >
-                      {outOfStock ? 'Out of stock' : `${product.stockQuantity} ${product.unit}`}
+                      {formatCurrency(product.sellingPrice, business.currency)}
                     </span>
+                    {outOfStock ? (
+                      <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-900/60">
+                        Out of stock
+                      </span>
+                    ) : lowStock ? (
+                      <span className="rounded-md bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800 tabular-nums ring-1 ring-inset ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-900/60">
+                        Low · {product.stockQuantity} {product.unit}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                        {product.stockQuantity} {product.unit}
+                      </span>
+                    )}
                   </div>
                 </button>
               );

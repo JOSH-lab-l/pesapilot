@@ -764,7 +764,6 @@ function PesaPilotShell() {
             business={business}
             cashierName={effectiveProfile.name}
             receiptFooter={settings.preferences.receiptFooter}
-            showOutOfStock={settings.preferences.showOutOfStockInPos}
           />
         )}
         {activePage === 'sales' && (

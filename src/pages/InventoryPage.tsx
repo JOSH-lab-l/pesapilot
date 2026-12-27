@@ -19,10 +19,7 @@ import {
   saveCategoryOffline,
   saveProductOffline,
 } from '../db/operations';
-import {
-  evaluateInventoryAlertsForBusiness,
-  notifyInventoryAdjustment,
-} from '../services/notificationService';
+import { evaluateInventoryAlertsForBusiness } from '../services/notificationService';
 import type {
   BusinessProfile,
   InventoryMovementType,
@@ -294,16 +291,6 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
         reason: adjustReason,
         actorName,
       });
-      const latestMovement = await db.inventoryMovements
-        .where('productId')
-        .equals(updated.id)
-        .filter((m) => m.businessId === business.id)
-        .reverse()
-        .sortBy('createdAt')
-        .then((rows) => rows[0]);
-      if (latestMovement) {
-        await notifyInventoryAdjustment(business.id, latestMovement);
-      }
       await evaluateInventoryAlertsForBusiness(business.id);
       notify(
         'success',

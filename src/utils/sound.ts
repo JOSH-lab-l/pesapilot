@@ -1,5 +1,3 @@
-export type AlertSoundKind = 'low_stock' | 'out_of_stock' | 'sale';
-
 let audioCtx: AudioContext | null = null;
 let unlocked = false;
 let listenersInstalled = false;
@@ -75,57 +73,42 @@ interface ToneStep {
   startOffset: number;
   duration: number;
   gain: number;
-  type: OscillatorType;
 }
 
-const SOUND_PATTERNS: Record<AlertSoundKind, ToneStep[]> = {
-  // Warm gentle two-note warning chime
-  low_stock: [
-    { freq: 523.25, startOffset: 0, duration: 0.14, gain: 0.08, type: 'triangle' },
-    { freq: 440.0, startOffset: 0.13, duration: 0.22, gain: 0.07, type: 'triangle' },
-  ],
-  // Crisp urgent three-note alert
-  out_of_stock: [
-    { freq: 587.33, startOffset: 0, duration: 0.11, gain: 0.09, type: 'sine' },
-    { freq: 493.88, startOffset: 0.11, duration: 0.11, gain: 0.09, type: 'sine' },
-    { freq: 392.0, startOffset: 0.22, duration: 0.24, gain: 0.1, type: 'triangle' },
-  ],
-  // Bright pleasant confirmation ding
-  sale: [
-    { freq: 587.33, startOffset: 0, duration: 0.1, gain: 0.07, type: 'sine' },
-    { freq: 880.0, startOffset: 0.09, duration: 0.22, gain: 0.06, type: 'sine' },
-  ],
-};
+// One shared, soft, polished two-tone low-stock chime (~0.40s total duration)
+const LOW_STOCK_CHIME: ToneStep[] = [
+  { freq: 523.25, startOffset: 0, duration: 0.17, gain: 0.055 }, // C5
+  { freq: 659.25, startOffset: 0.11, duration: 0.27, gain: 0.048 }, // E5
+];
 
-function renderPattern(ctx: AudioContext, kind: AlertSoundKind): void {
+function renderLowStockChime(ctx: AudioContext): void {
   const now = ctx.currentTime;
-  const steps = SOUND_PATTERNS[kind];
 
-  for (const step of steps) {
+  for (const step of LOW_STOCK_CHIME) {
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
-    osc.type = step.type;
-    osc.frequency.setValueAtTime(step.freq, now + step.startOffset);
+    const start = now + step.startOffset;
+    const end = start + step.duration;
 
-    env.gain.setValueAtTime(0.0001, now + step.startOffset);
-    env.gain.exponentialRampToValueAtTime(step.gain, now + step.startOffset + 0.015);
-    env.gain.exponentialRampToValueAtTime(
-      0.0001,
-      now + step.startOffset + step.duration
-    );
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(step.freq, start);
+
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.exponentialRampToValueAtTime(step.gain, start + 0.018);
+    env.gain.exponentialRampToValueAtTime(0.0001, end);
 
     osc.connect(env);
     env.connect(ctx.destination);
-    osc.start(now + step.startOffset);
-    osc.stop(now + step.startOffset + step.duration + 0.02);
+    osc.start(start);
+    osc.stop(end + 0.02);
   }
 }
 
 /**
- * Plays a throttled notification chime when audio is unlocked.
- * Never throws and avoids overlapping bursts.
+ * Plays the shared two-tone low-stock notification chime when audio is unlocked.
+ * Never throws and throttles rapid overlapping triggers.
  */
-export function playAlertSound(kind: AlertSoundKind, options?: { force?: boolean }): boolean {
+export function playLowStockSound(options?: { force?: boolean }): boolean {
   const nowMs = Date.now();
   if (!options?.force && nowMs - lastPlayedAt < MIN_PLAY_INTERVAL_MS) {
     return false;
@@ -139,7 +122,7 @@ export function playAlertSound(kind: AlertSoundKind, options?: { force?: boolean
   if (!ctx || ctx.state === 'closed') return false;
 
   try {
-    renderPattern(ctx, kind);
+    renderLowStockChime(ctx);
     lastPlayedAt = nowMs;
     return true;
   } catch {

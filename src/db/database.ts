@@ -129,14 +129,10 @@ export async function ensureDatabaseInitialized(): Promise<void> {
         preferences: {
           autoSync: true,
           receiptFooter: 'Thank you for your business! Goods once sold are accepted back only with a valid receipt.',
-          showOutOfStockInPos: true,
           compactTables: false,
           theme: 'system',
           notifications: {
             lowStockAlerts: true,
-            outOfStockAlerts: true,
-            saleNotifications: true,
-            syncWarnings: true,
             soundEnabled: true,
           },
         },

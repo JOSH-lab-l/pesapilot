@@ -199,22 +199,14 @@ export interface UserProfile {
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
-export type NotificationType =
-  | 'low_stock'
-  | 'out_of_stock'
-  | 'sale_completed'
-  | 'inventory_adjustment'
-  | 'sync_conflict';
+export type NotificationType = 'low_stock';
 
 export type NotificationSeverity = 'info' | 'warning' | 'critical' | 'success';
 
-export type StockAlertStatus = 'normal' | 'low' | 'out';
+export type StockAlertStatus = 'normal' | 'low';
 
 export interface NotificationPreferences {
   lowStockAlerts: boolean;
-  outOfStockAlerts: boolean;
-  saleNotifications: boolean;
-  syncWarnings: boolean;
   soundEnabled: boolean;
 }
 
@@ -271,7 +263,6 @@ export interface NavigationTarget {
 export interface AppPreferences {
   autoSync: boolean;
   receiptFooter: string;
-  showOutOfStockInPos: boolean;
   compactTables: boolean;
   theme?: ThemePreference;
   notifications?: NotificationPreferences;

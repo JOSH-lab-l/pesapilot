@@ -18,7 +18,7 @@ import type {
   UserProfile,
 } from '../types/models';
 import { CURRENCY_CONFIG } from '../utils/formatters';
-import { playAlertSound, unlockAudio, type AlertSoundKind } from '../utils/sound';
+import { playLowStockSound, unlockAudio } from '../utils/sound';
 
 interface SettingsPageProps {
   business: BusinessProfile;
@@ -102,9 +102,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [userEmail, setUserEmail] = useState(effectiveUserProfile.email);
   const [userPhone, setUserPhone] = useState(effectiveUserProfile.phone);
   const [userRole, setUserRole] = useState<UserProfile['role']>(effectiveUserProfile.role);
-  const [showOutOfStockInPos, setShowOutOfStockInPos] = useState(
-    settings.preferences.showOutOfStockInPos
-  );
   const [receiptFooter, setReceiptFooter] = useState(settings.preferences.receiptFooter);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
     resolveNotificationPreferences(settings.preferences.notifications)
@@ -166,11 +163,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   };
 
-  const handlePreviewSound = (kind: AlertSoundKind, label: string) => {
+  const handlePreviewSound = () => {
     unlockAudio();
-    const played = playAlertSound(kind, { force: true });
+    const played = playLowStockSound({ force: true });
     if (!played) {
-      notify('info', 'Audio Unavailable', `Unable to play ${label} on this browser or device.`);
+      notify('info', 'Audio Unavailable', 'Unable to play the alert sound on this browser or device.');
     }
   };
 
@@ -231,7 +228,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       const prefs: AppPreferences = {
         autoSync: true,
         receiptFooter: receiptFooter.trim(),
-        showOutOfStockInPos,
         compactTables: settings.preferences.compactTables,
         theme: themePreference,
         notifications: notifPrefs,
@@ -335,15 +331,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 dark:border-slate-800 dark:bg-[#111B2E]"
       >
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-400">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
             <Bell className="h-4 w-4" />
           </span>
           <div>
             <h2 className="font-display text-base font-bold text-[#0F2544] dark:text-slate-100">
-              Notifications & Alert Sounds
+              Low-Stock Alerts & Sound
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Control in-app business alerts and lightweight Web Audio chimes. Cloud sync continues automatically in the background.
+              Receive in-app alerts when any product reaches or falls below its low-stock threshold, with an optional soft two-tone chime.
             </p>
           </div>
         </div>
@@ -354,27 +350,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               {
                 key: 'lowStockAlerts' as const,
                 title: 'Low-stock alerts',
-                desc: 'Alert when a product reaches or falls below its minimum threshold.',
-              },
-              {
-                key: 'outOfStockAlerts' as const,
-                title: 'Out-of-stock alerts',
-                desc: 'High-priority notice with a Restock shortcut when stock hits zero.',
-              },
-              {
-                key: 'saleNotifications' as const,
-                title: 'Sale notifications',
-                desc: 'Record completed POS sales in the notification bell.',
-              },
-              {
-                key: 'syncWarnings' as const,
-                title: 'Synchronization warnings',
-                desc: 'Surface server stock conflicts so nothing is silently lost.',
+                desc: 'Notify once when stock drops to or below a product’s threshold (resets automatically after restocking).',
               },
               {
                 key: 'soundEnabled' as const,
-                title: 'Notification sounds',
-                desc: 'Play short synthesized chimes on new alerts after user interaction.',
+                title: 'Alert sound',
+                desc: 'Play a short, gentle two-tone chime when a new low-stock alert appears.',
               },
             ]
           ).map((item) => {
@@ -397,7 +378,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   aria-label={item.title}
                   onClick={() => handleToggleNotificationPref(item.key)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                    enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                    enabled ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
                   }`}
                 >
                   <span
@@ -411,37 +392,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           })}
         </div>
 
-        <div className="space-y-2">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+        <div>
+          <button
+            type="button"
+            onClick={handlePreviewSound}
+            className="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2 text-xs font-semibold text-amber-800 transition-all hover:bg-amber-100 active:scale-[0.98] dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/70"
+          >
             <Volume2 className="h-3.5 w-3.5" />
-            Preview alert chimes
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => handlePreviewSound('low_stock', 'Low-Stock Chime')}
-              className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 active:scale-[0.98] transition-all dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/70"
-            >
-              Low-Stock Chime
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePreviewSound('out_of_stock', 'Out-of-Stock Alert')}
-              className="rounded-lg border border-red-200 bg-red-50/80 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 active:scale-[0.98] transition-all dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
-            >
-              Out-of-Stock Alert
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePreviewSound('sale', 'Sale Chime')}
-              className="rounded-lg border border-teal-200 bg-teal-50/80 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 active:scale-[0.98] transition-all dark:border-teal-900/60 dark:bg-teal-950/40 dark:text-teal-300 dark:hover:bg-teal-950/70"
-            >
-              Sale Chime
-            </button>
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">
-            Note: Alerts work inside the open app offline and online (background OS push notifications are not enabled).
-          </p>
+            Preview Alert Sound
+          </button>
         </div>
       </section>
 
@@ -673,18 +632,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             onChange={(e) => setReceiptFooter(e.target.value)}
             className={INPUT_CLASS}
           />
-        </div>
-
-        <div className="space-y-2.5">
-          <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={showOutOfStockInPos}
-              onChange={(e) => setShowOutOfStockInPos(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-600 dark:border-slate-600 dark:bg-[#0B1220]"
-            />
-            Show out-of-stock products (disabled) in Point of Sale grid
-          </label>
         </div>
 
         <div className="flex justify-end">
