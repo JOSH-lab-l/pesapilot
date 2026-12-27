@@ -115,6 +115,16 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({
     setSearch('');
   }, [business.id]);
 
+  useEffect(() => {
+    if (
+      categoryFilter !== 'all' &&
+      categories.length > 0 &&
+      !categories.some((c) => c.id === categoryFilter)
+    ) {
+      setCategoryFilter('all');
+    }
+  }, [categories, categoryFilter]);
+
   const movements = useLiveQuery(
     () =>
       db.inventoryMovements

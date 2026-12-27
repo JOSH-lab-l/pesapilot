@@ -1,7 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, Edit2, Plus, Tag, X } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ArrowRight, Check, Edit2, Lock, Plus, Tag, Trash2, X } from 'lucide-react';
 import { useToast } from './ToastProvider';
-import { renameCategoryOffline, saveCategoryOffline } from '../db/operations';
+import { db } from '../db/database';
+import {
+  deleteCategoryOffline,
+  evaluateCategoryDeletionEligibility,
+  renameCategoryOffline,
+  saveCategoryOffline,
+  type CategoryDeletionEligibility,
+} from '../db/operations';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { runSyncCycle } from '../services/syncEngine';
 import type { Category, Product } from '../types/models';
 
 interface CategoryManagerProps {
@@ -27,14 +37,51 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const productCountByCategoryId = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of products) {
-      if (!p.categoryId) continue;
-      map.set(p.categoryId, (map.get(p.categoryId) ?? 0) + 1);
+  const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  // Include archived/soft-deleted products, expenses, and pending queue items
+  // so eligibility reflects all historical and pending references for this business.
+  const allBusinessProducts = useLiveQuery(
+    () => db.products.where('businessId').equals(businessId).toArray(),
+    [businessId],
+    products
+  );
+
+  const allBusinessExpenses = useLiveQuery(
+    () => db.expenses.where('businessId').equals(businessId).toArray(),
+    [businessId],
+    []
+  );
+
+  const pendingQueueItems = useLiveQuery(
+    () =>
+      db.syncQueue
+        .where('businessId')
+        .equals(businessId)
+        .filter((q) => q.status !== 'synced')
+        .toArray(),
+    [businessId],
+    []
+  );
+
+  const eligibilityByCategoryId = useMemo(() => {
+    const map = new Map<string, CategoryDeletionEligibility>();
+    for (const cat of categories) {
+      map.set(
+        cat.id,
+        evaluateCategoryDeletionEligibility({
+          category: cat,
+          activeCategoriesOfSameType: categories,
+          allProducts: allBusinessProducts,
+          allExpenses: allBusinessExpenses,
+          pendingQueueItems,
+        })
+      );
     }
     return map;
-  }, [products]);
+  }, [categories, allBusinessProducts, allBusinessExpenses, pendingQueueItems]);
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +140,76 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
       setEditError(message);
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const openDeleteModal = (cat: Category) => {
+    setDeleteError('');
+    setDeleteTarget(cat);
+  };
+
+  const closeDeleteModal = () => {
+    if (deleting) return;
+    setDeleteTarget(null);
+    setDeleteError('');
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteError('');
+    setDeleting(true);
+
+    try {
+      const { operationId } = await deleteCategoryOffline(businessId, target.id);
+      if (editingId === target.id) {
+        cancelEditing();
+      }
+
+      const canAttemptImmediateCloudSync =
+        isSupabaseConfigured && (typeof navigator === 'undefined' || navigator.onLine);
+
+      if (!canAttemptImmediateCloudSync) {
+        setDeleteTarget(null);
+        notify(
+          'info',
+          'Category Deleted Locally',
+          `"${target.name}" was removed locally and queued for cloud sync.`
+        );
+        return;
+      }
+
+      await runSyncCycle({ manual: false });
+      const [queueItem, logEntry] = await Promise.all([
+        db.syncQueue.where('operationId').equals(operationId).first(),
+        db.syncLogs.where('operationId').equals(operationId).first(),
+      ]);
+
+      if (logEntry?.status === 'conflict') {
+        const cleanMsg =
+          queueItem?.lastError?.replace(/^Category dependency conflict:\s*/i, '') ||
+          `Cannot delete "${target.name}" because cloud records still reference it.`;
+        setDeleteError(cleanMsg);
+        notify('error', 'Deletion Blocked', cleanMsg);
+        return;
+      }
+
+      setDeleteTarget(null);
+      if (queueItem?.status === 'synced' && logEntry?.status === 'success') {
+        notify('success', 'Category Deleted', `"${target.name}" has been deleted.`);
+      } else {
+        notify(
+          'info',
+          'Category Deleted Locally',
+          `"${target.name}" was removed locally and queued for cloud sync.`
+        );
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to delete category.';
+      setDeleteError(message);
+      notify('error', 'Deletion Blocked', message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -167,7 +284,9 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {categories.map((cat) => {
-              const count = productCountByCategoryId.get(cat.id) ?? 0;
+              const eligibility = eligibilityByCategoryId.get(cat.id);
+              const count = eligibility?.activeProductCount ?? 0;
+              const canDelete = Boolean(eligibility?.eligible);
               const isEditing = editingId === cat.id;
 
               return (
@@ -227,11 +346,25 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
                   ) : (
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {cat.name}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {cat.name}
+                          </p>
+                          {eligibility?.isProtectedDefault && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              <Lock className="h-2.5 w-2.5" />
+                              Default
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
                           {count} {count === 1 ? 'product' : 'products'}
+                          {!canDelete && eligibility?.shortLabel && !eligibility.isProtectedDefault && (
+                            <span className="text-slate-400 dark:text-slate-500">
+                              {' · '}
+                              {eligibility.shortLabel}
+                            </span>
+                          )}
                         </p>
                       </div>
 
@@ -255,6 +388,28 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
                           <Edit2 className="h-3.5 w-3.5" />
                           <span>Edit</span>
                         </button>
+                        {canDelete ? (
+                          <button
+                            type="button"
+                            onClick={() => openDeleteModal(cat)}
+                            aria-label={`Delete ${cat.name}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2.5 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/35 dark:text-red-300 dark:hover:bg-red-950/60"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Delete</span>
+                          </button>
+                        ) : (
+                          <span
+                            title={eligibility?.reason ?? 'Category cannot be deleted'}
+                            aria-label={eligibility?.reason ?? 'Category protected'}
+                            className="inline-flex cursor-not-allowed items-center gap-1 rounded-lg border border-slate-200/80 bg-slate-50 px-2 py-1.5 text-[11px] font-medium text-slate-400 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-500"
+                          >
+                            <Lock className="h-3 w-3" />
+                            <span className="hidden md:inline">
+                              {eligibility?.shortLabel ?? 'Protected'}
+                            </span>
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}
@@ -264,6 +419,74 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
           </ul>
         )}
       </div>
+
+      {/* Delete Unused Category Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-category-title"
+            className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#111B2E]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
+                  <Trash2 className="h-4 w-4" />
+                </span>
+                <h3
+                  id="delete-category-title"
+                  className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                >
+                  Delete Category?
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={closeDeleteModal}
+                aria-label="Close dialog"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 dark:hover:bg-[#162238] dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
+              Delete unused category{' '}
+              <strong className="text-slate-900 dark:text-slate-100">{deleteTarget.name}</strong>?
+              Products, sales, expenses, and historical records will not be affected.
+            </p>
+
+            {deleteError && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={closeDeleteModal}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-[#162238]"
+              >
+                Cancel
+              </button>
+              {!deleteError && (
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {deleting ? 'Deleting...' : 'Delete Category'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

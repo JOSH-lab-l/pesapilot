@@ -24,6 +24,7 @@ export interface SyncRunResult {
   failedCount: number;
   skippedCount: number;
   message: string;
+  reconciledWarnings?: string[];
 }
 
 let activeSyncPromise: Promise<SyncRunResult> | null = null;
@@ -37,6 +38,23 @@ function isStockConflictError(message: string): boolean {
     normalized.includes('resulting stock') ||
     normalized.includes('insufficient stock') ||
     normalized.includes('cannot be negative')
+  );
+}
+
+function isCategoryDependencyConflict(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes('category dependency conflict') ||
+    normalized.includes('protected default category')
+  );
+}
+
+function isMissingRpcError(err: { code?: string; message?: string }): boolean {
+  const msg = (err.message ?? '').toLowerCase();
+  return (
+    err.code === 'PGRST202' ||
+    msg.includes('could not find the function') ||
+    msg.includes('does not exist')
   );
 }
 
@@ -196,11 +214,12 @@ async function ensureCloudBootstrap(userId: string, email: string | null): Promi
         }
       }
 
-      // 3. Ensure pending categories exist in cloud before products/expenses reference them
+      // 3. Ensure active pending categories exist in cloud before products/expenses reference them
+      // (Never push deleted categories here — deletions must go through dependency validation)
       const pendingCats = await db.categories
         .where('businessId')
         .equals(biz.id)
-        .filter((c) => c.syncStatus !== 'synced')
+        .filter((c) => c.syncStatus !== 'synced' && !c.deletedAt)
         .toArray();
 
       if (pendingCats.length > 0) {
@@ -331,35 +350,251 @@ async function markEntityFailed(
   );
 }
 
+interface CloudCategoryRow {
+  id: string;
+  business_id: string;
+  name: string;
+  type: 'product' | 'expense';
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+async function reconcileBlockedCategoryDeletion(
+  item: SyncQueueItem,
+  conflictMessage: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  let cloudRow: CloudCategoryRow | null = null;
+
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('categories')
+        .select('*')
+        .eq('id', item.entityId)
+        .eq('business_id', item.businessId)
+        .maybeSingle();
+      if (data) {
+        cloudRow = data as CloudCategoryRow;
+      }
+    } catch {
+      // Fall back to local category snapshot
+    }
+  }
+
+  const now = new Date().toISOString();
+  const payload = item.payload as {
+    name?: string;
+    type?: 'product' | 'expense';
+  };
+
+  await db.transaction('rw', [db.categories, db.syncQueue], async () => {
+    const local = await db.categories.get(item.entityId);
+    if (cloudRow) {
+      await db.categories.put({
+        id: cloudRow.id,
+        businessId: cloudRow.business_id,
+        name: cloudRow.name,
+        type: cloudRow.type,
+        createdAt: cloudRow.created_at,
+        updatedAt: cloudRow.updated_at,
+        deletedAt: cloudRow.deleted_at,
+        syncStatus: 'synced',
+      });
+    } else if (local) {
+      await db.categories.put({
+        ...local,
+        deletedAt: null,
+        updatedAt: now,
+        syncStatus: 'synced',
+      });
+    } else if (payload?.name && payload?.type) {
+      await db.categories.put({
+        id: item.entityId,
+        businessId: item.businessId,
+        name: payload.name,
+        type: payload.type,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        syncStatus: 'synced',
+      });
+    }
+
+    if (item.id !== undefined) {
+      await db.syncQueue.update(item.id, {
+        status: 'synced',
+        lastError: conflictMessage,
+        updatedAt: now,
+      });
+    }
+  });
+
+  await logSyncEvent(
+    item.operationId,
+    item.entityType,
+    item.entityId,
+    'conflict',
+    `Cloud deletion blocked (local category restored): ${conflictMessage}`
+  );
+}
+
+async function deleteUnusedCategoryOnCloud(
+  item: SyncQueueItem,
+  categoryId: string,
+  deletedAt: string,
+  fallbackType?: 'product' | 'expense',
+  fallbackName?: string
+): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase client is unavailable.');
+
+  const { error: rpcError } = await supabase.rpc('delete_unused_category', {
+    p_operation_id: item.operationId,
+    p_business_id: item.businessId,
+    p_category_id: categoryId,
+    p_deleted_at: deletedAt,
+  });
+
+  if (!rpcError) {
+    // RPC already wrote sync_records idempotently
+    return true;
+  }
+
+  if (!isMissingRpcError(rpcError)) {
+    throw new Error(rpcError.message);
+  }
+
+  // Fallback server validation when 002_safe_category_deletion.sql has not been applied yet
+  const { data: cloudCat, error: catLookupErr } = await supabase
+    .from('categories')
+    .select('id, business_id, name, type, deleted_at')
+    .eq('id', categoryId)
+    .eq('business_id', item.businessId)
+    .maybeSingle();
+  if (catLookupErr) throw new Error(catLookupErr.message);
+
+  const resolvedName = cloudCat?.name ?? fallbackName ?? 'this category';
+  const resolvedType = (cloudCat?.type as 'product' | 'expense' | undefined) ?? fallbackType ?? 'product';
+  const normalized = resolvedName.trim().toLowerCase();
+
+  if (
+    (resolvedType === 'product' && normalized === 'general merchandise') ||
+    (resolvedType === 'expense' && normalized === 'other expenses')
+  ) {
+    throw new Error(
+      `Category dependency conflict: "${resolvedName}" is a protected default category and cannot be deleted.`
+    );
+  }
+
+  const [prodCountRes, expCountRes] = await Promise.all([
+    supabase
+      .from('products')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', item.businessId)
+      .eq('category_id', categoryId),
+    supabase
+      .from('expenses')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', item.businessId)
+      .eq('category_id', categoryId),
+  ]);
+
+  if (prodCountRes.error) throw new Error(prodCountRes.error.message);
+  if (expCountRes.error) throw new Error(expCountRes.error.message);
+
+  const cloudProdCount = prodCountRes.count ?? 0;
+  if (cloudProdCount > 0) {
+    throw new Error(
+      `Category dependency conflict: "${resolvedName}" still has ${cloudProdCount} product record(s) in the cloud.`
+    );
+  }
+
+  const cloudExpCount = expCountRes.count ?? 0;
+  if (cloudExpCount > 0) {
+    throw new Error(
+      `Category dependency conflict: "${resolvedName}" still has ${cloudExpCount} expense record(s) in the cloud.`
+    );
+  }
+
+  if (cloudCat) {
+    const { count: remainingCount, error: remErr } = await supabase
+      .from('categories')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', item.businessId)
+      .eq('type', resolvedType)
+      .is('deleted_at', null)
+      .neq('id', categoryId);
+
+    if (remErr) throw new Error(remErr.message);
+    if ((remainingCount ?? 0) === 0) {
+      throw new Error(
+        `Category dependency conflict: at least one active ${resolvedType} category must remain.`
+      );
+    }
+
+    const { error: delErr } = await supabase
+      .from('categories')
+      .update({
+        deleted_at: cloudCat.deleted_at ?? deletedAt,
+        updated_at: deletedAt,
+      })
+      .eq('id', categoryId)
+      .eq('business_id', item.businessId);
+    if (delErr) throw new Error(delErr.message);
+  }
+
+  return false;
+}
+
 async function dispatchSyncOperation(item: SyncQueueItem, userId: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase client is unavailable.');
+
+  let skipSyncRecordInsert = false;
 
   if (item.entityType === 'business') {
     const { business } = item.payload as { business: BusinessProfile };
     await upsertBusinessToCloud(business, userId);
   } else if (item.entityType === 'category') {
-    const { category } = item.payload as { category: Category };
-    const { error } = await supabase.from('categories').upsert(
-      {
-        id: category.id,
-        business_id: category.businessId,
-        name: category.name,
-        type: category.type,
-        deleted_at: category.deletedAt,
-        updated_at: category.updatedAt,
-      },
-      { onConflict: 'id' }
-    );
-    if (error) throw new Error(error.message);
-    if (!category.deletedAt) {
-      const targetTable = category.type === 'product' ? 'products' : 'expenses';
-      const { error: propErr } = await supabase
-        .from(targetTable)
-        .update({ category_name: category.name })
-        .eq('business_id', category.businessId)
-        .eq('category_id', category.id);
-      if (propErr) throw new Error(propErr.message);
+    if (item.action === 'delete') {
+      const payload = item.payload as {
+        id: string;
+        deletedAt: string;
+        type?: 'product' | 'expense';
+        name?: string;
+      };
+      skipSyncRecordInsert = await deleteUnusedCategoryOnCloud(
+        item,
+        payload.id,
+        payload.deletedAt,
+        payload.type,
+        payload.name
+      );
+    } else {
+      const { category } = item.payload as { category: Category };
+      const { error } = await supabase.from('categories').upsert(
+        {
+          id: category.id,
+          business_id: category.businessId,
+          name: category.name,
+          type: category.type,
+          deleted_at: category.deletedAt,
+          updated_at: category.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+      if (error) throw new Error(error.message);
+      if (!category.deletedAt) {
+        const targetTable = category.type === 'product' ? 'products' : 'expenses';
+        const { error: propErr } = await supabase
+          .from(targetTable)
+          .update({ category_name: category.name })
+          .eq('business_id', category.businessId)
+          .eq('category_id', category.id);
+        if (propErr) throw new Error(propErr.message);
+      }
     }
   } else if (item.entityType === 'product') {
     if (item.action === 'delete') {
@@ -492,7 +727,7 @@ async function dispatchSyncOperation(item: SyncQueueItem, userId: string): Promi
   }
 
   // Record idempotency confirmation in sync_records for non-RPC operations
-  if (item.entityType !== 'sale' && item.entityType !== 'inventory_movement') {
+  if (!skipSyncRecordInsert && item.entityType !== 'sale' && item.entityType !== 'inventory_movement') {
     const { error: syncRecErr } = await supabase.from('sync_records').upsert(
       {
         operation_id: item.operationId,
@@ -605,6 +840,8 @@ export async function runSyncCycle(options?: {
     let syncedCount = 0;
     let failedCount = 0;
     const skippedCount = candidates.length - dueItems.length;
+    const reconciledWarnings: string[] = [];
+    const businessesToPull = new Set<string>();
 
     for (const item of dueItems) {
       if (item.id !== undefined) {
@@ -623,6 +860,13 @@ export async function runSyncCycle(options?: {
         syncedCount++;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unknown sync error';
+        if (item.entityType === 'category' && item.action === 'delete' && isCategoryDependencyConflict(msg)) {
+          await reconcileBlockedCategoryDeletion(item, msg);
+          reconciledWarnings.push(msg.replace(/^Category dependency conflict:\s*/i, ''));
+          businessesToPull.add(item.businessId);
+          failedCount++;
+          continue;
+        }
         const isConflict = isStockConflictError(msg);
         await markEntityFailed(item, msg, isConflict);
         await logSyncEvent(
@@ -636,6 +880,12 @@ export async function runSyncCycle(options?: {
         );
         failedCount++;
       }
+    }
+
+    for (const bizId of businessesToPull) {
+      await pullFromSupabase(bizId).catch(() => {
+        // Best-effort refresh so referencing cloud records appear locally
+      });
     }
 
     const remainingFailedCount = await db.syncQueue.where('status').equals('failed').count();
@@ -659,9 +909,10 @@ export async function runSyncCycle(options?: {
       syncedCount,
       failedCount,
       skippedCount,
+      reconciledWarnings: reconciledWarnings.length > 0 ? reconciledWarnings : undefined,
       message:
         failedCount > 0
-          ? `Synced ${syncedCount} item(s), ${failedCount} failed (queued for retry).`
+          ? `Synced ${syncedCount} item(s), ${failedCount} failed or reconciled.`
           : syncedCount > 0
           ? `Synchronized ${syncedCount} item(s) to Supabase.`
           : 'All business records are up to date.',

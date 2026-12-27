@@ -13,6 +13,7 @@ import type {
   Product,
   Sale,
   SaleItem,
+  SyncQueueItem,
   UserProfile,
 } from '../types/models';
 import { generateId, generateReceiptNumber } from '../utils/formatters';
@@ -50,7 +51,14 @@ export async function saveProductOffline(input: SaveProductInput): Promise<Produ
   const isNew = !input.id;
   const productId = input.id ?? generateId();
 
-  return db.transaction('rw', [db.products, db.inventoryMovements, db.syncQueue], async () => {
+  return db.transaction('rw', [db.categories, db.products, db.inventoryMovements, db.syncQueue], async () => {
+    if (input.categoryId) {
+      const cat = await db.categories.get(input.categoryId);
+      if (cat && (cat.deletedAt || cat.businessId !== input.businessId)) {
+        throw new Error('Selected category is no longer available. Please choose another category.');
+      }
+    }
+
     const existing = isNew ? undefined : await db.products.get(productId);
     const previousStock = existing ? existing.stockQuantity : 0;
 
@@ -391,6 +399,279 @@ export async function renameCategoryOffline(
   );
 }
 
+const PROTECTED_PRODUCT_CATEGORY_KEYS = new Set(['general merchandise']);
+const PROTECTED_EXPENSE_CATEGORY_KEYS = new Set(['other expenses']);
+
+export function isProtectedSystemCategory(
+  category: Pick<Category, 'name' | 'type'>
+): boolean {
+  const key = normalizeCategoryKey(category.name);
+  if (category.type === 'product') {
+    return PROTECTED_PRODUCT_CATEGORY_KEYS.has(key);
+  }
+  return PROTECTED_EXPENSE_CATEGORY_KEYS.has(key);
+}
+
+export interface CategoryDeletionEligibility {
+  eligible: boolean;
+  reason: string | null;
+  shortLabel: string | null;
+  activeProductCount: number;
+  archivedProductCount: number;
+  expenseCount: number;
+  isProtectedDefault: boolean;
+  isLastActiveCategory: boolean;
+}
+
+function referencesCategoryInQueueItem(item: SyncQueueItem, categoryId: string): boolean {
+  if (item.status === 'synced') return false;
+  if (item.entityType === 'product') {
+    const payload = item.payload as { product?: Partial<Product> };
+    return payload?.product?.categoryId === categoryId;
+  }
+  if (item.entityType === 'expense') {
+    const payload = item.payload as { expense?: Partial<Expense> };
+    return payload?.expense?.categoryId === categoryId;
+  }
+  return false;
+}
+
+export function evaluateCategoryDeletionEligibility(params: {
+  category: Category;
+  activeCategoriesOfSameType: Category[];
+  allProducts: Product[];
+  allExpenses: Expense[];
+  pendingQueueItems?: SyncQueueItem[];
+}): CategoryDeletionEligibility {
+  const { category, activeCategoriesOfSameType, allProducts, allExpenses, pendingQueueItems = [] } =
+    params;
+  const catKey = normalizeCategoryKey(category.name);
+
+  let activeProductCount = 0;
+  let archivedProductCount = 0;
+  if (category.type === 'product') {
+    for (const p of allProducts) {
+      if (p.businessId !== category.businessId) continue;
+      const matchesById = p.categoryId === category.id;
+      const matchesLegacyUnlinked = !p.categoryId && normalizeCategoryKey(p.categoryName) === catKey;
+      if (!matchesById && !matchesLegacyUnlinked) continue;
+
+      if (p.deletedAt) {
+        archivedProductCount++;
+      } else {
+        activeProductCount++;
+      }
+    }
+  }
+
+  let expenseCount = 0;
+  if (category.type === 'expense') {
+    for (const e of allExpenses) {
+      if (e.businessId !== category.businessId) continue;
+      const matchesById = e.categoryId === category.id;
+      const matchesLegacyUnlinked = !e.categoryId && normalizeCategoryKey(e.categoryName) === catKey;
+      if (matchesById || matchesLegacyUnlinked) {
+        expenseCount++;
+      }
+    }
+  } else {
+    // Also guard against any expense record referencing a categoryId directly
+    for (const e of allExpenses) {
+      if (e.businessId === category.businessId && e.categoryId === category.id) {
+        expenseCount++;
+      }
+    }
+  }
+
+  const queuedReference = pendingQueueItems.some(
+    (item) => item.businessId === category.businessId && referencesCategoryInQueueItem(item, category.id)
+  );
+
+  const isProtectedDefault = isProtectedSystemCategory(category);
+  const activeSameTypeCount = activeCategoriesOfSameType.filter(
+    (c) => c.businessId === category.businessId && c.type === category.type && !c.deletedAt
+  ).length;
+  const isLastActiveCategory = activeSameTypeCount <= 1;
+
+  if (isProtectedDefault) {
+    return {
+      eligible: false,
+      reason: `"${category.name}" is a protected default category and cannot be deleted.`,
+      shortLabel: 'Default category',
+      activeProductCount,
+      archivedProductCount,
+      expenseCount,
+      isProtectedDefault,
+      isLastActiveCategory,
+    };
+  }
+
+  if (activeProductCount > 0) {
+    return {
+      eligible: false,
+      reason: `Cannot delete "${category.name}" because ${activeProductCount} product${
+        activeProductCount === 1 ? ' is' : 's are'
+      } currently assigned to it.`,
+      shortLabel: 'In use',
+      activeProductCount,
+      archivedProductCount,
+      expenseCount,
+      isProtectedDefault,
+      isLastActiveCategory,
+    };
+  }
+
+  if (archivedProductCount > 0) {
+    return {
+      eligible: false,
+      reason: `Cannot delete "${category.name}" because ${archivedProductCount} historical product record${
+        archivedProductCount === 1 ? '' : 's'
+      } still reference it.`,
+      shortLabel: 'Historical records',
+      activeProductCount,
+      archivedProductCount,
+      expenseCount,
+      isProtectedDefault,
+      isLastActiveCategory,
+    };
+  }
+
+  if (expenseCount > 0) {
+    return {
+      eligible: false,
+      reason: `Cannot delete "${category.name}" because ${expenseCount} expense record${
+        expenseCount === 1 ? '' : 's'
+      } reference it.`,
+      shortLabel: 'Expense records',
+      activeProductCount,
+      archivedProductCount,
+      expenseCount,
+      isProtectedDefault,
+      isLastActiveCategory,
+    };
+  }
+
+  if (queuedReference) {
+    return {
+      eligible: false,
+      reason: `Cannot delete "${category.name}" while pending changes reference it.`,
+      shortLabel: 'Pending sync',
+      activeProductCount,
+      archivedProductCount,
+      expenseCount,
+      isProtectedDefault,
+      isLastActiveCategory,
+    };
+  }
+
+  if (isLastActiveCategory) {
+    return {
+      eligible: false,
+      reason: 'At least one active category must remain for your business.',
+      shortLabel: 'Last category',
+      activeProductCount,
+      archivedProductCount,
+      expenseCount,
+      isProtectedDefault,
+      isLastActiveCategory,
+    };
+  }
+
+  return {
+    eligible: true,
+    reason: null,
+    shortLabel: null,
+    activeProductCount,
+    archivedProductCount,
+    expenseCount,
+    isProtectedDefault,
+    isLastActiveCategory,
+  };
+}
+
+export interface DeleteCategoryResult {
+  category: Category;
+  operationId: string;
+}
+
+export async function deleteCategoryOffline(
+  businessId: string,
+  categoryId: string
+): Promise<DeleteCategoryResult> {
+  const now = new Date().toISOString();
+  const operationId = generateId();
+
+  return db.transaction(
+    'rw',
+    [db.categories, db.products, db.expenses, db.syncQueue],
+    async () => {
+      const existing = await db.categories.get(categoryId);
+      if (!existing || existing.deletedAt || existing.businessId !== businessId) {
+        throw new Error('Category not found.');
+      }
+
+      const [activeSameType, allProducts, allExpenses, pendingQueueItems] = await Promise.all([
+        db.categories
+          .where('businessId')
+          .equals(businessId)
+          .filter((c) => c.type === existing.type && !c.deletedAt)
+          .toArray(),
+        db.products.where('businessId').equals(businessId).toArray(),
+        db.expenses.where('businessId').equals(businessId).toArray(),
+        db.syncQueue
+          .where('businessId')
+          .equals(businessId)
+          .filter((q) => q.status !== 'synced')
+          .toArray(),
+      ]);
+
+      const check = evaluateCategoryDeletionEligibility({
+        category: existing,
+        activeCategoriesOfSameType: activeSameType,
+        allProducts,
+        allExpenses,
+        pendingQueueItems,
+      });
+
+      if (!check.eligible) {
+        throw new Error(check.reason ?? 'This category cannot be deleted.');
+      }
+
+      const deletedCategory: Category = {
+        ...existing,
+        deletedAt: now,
+        updatedAt: now,
+        syncStatus: 'pending',
+      };
+
+      await db.categories.put(deletedCategory);
+
+      await db.syncQueue.add({
+        operationId,
+        businessId,
+        entityType: 'category',
+        entityId: categoryId,
+        action: 'delete',
+        payload: {
+          id: categoryId,
+          businessId,
+          name: existing.name,
+          type: existing.type,
+          deletedAt: now,
+        },
+        status: 'pending',
+        attempts: 0,
+        lastError: null,
+        nextRetryAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      return { category: deletedCategory, operationId };
+    }
+  );
+}
+
 export interface RecordSaleInput {
   businessId: string;
   items: CartItem[];
@@ -614,7 +895,13 @@ export async function saveExpenseOffline(input: SaveExpenseInput): Promise<Expen
   const now = new Date().toISOString();
   const expenseId = input.id ?? generateId();
 
-  return db.transaction('rw', [db.expenses, db.syncQueue], async () => {
+  return db.transaction('rw', [db.categories, db.expenses, db.syncQueue], async () => {
+    if (input.categoryId) {
+      const cat = await db.categories.get(input.categoryId);
+      if (cat && (cat.deletedAt || cat.businessId !== input.businessId)) {
+        throw new Error('Selected expense category is no longer available.');
+      }
+    }
     const existing = input.id ? await db.expenses.get(expenseId) : undefined;
     const expense: Expense = {
       id: expenseId,

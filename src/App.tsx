@@ -210,7 +210,15 @@ function PesaPilotShell() {
           workspaceResolvedForUserIdRef.current === user.id)
       ) {
         if (workspaceResolvedForUserIdRef.current === user.id && isOnlineRef.current) {
-          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
+          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true }).then(
+            (res) => {
+              if (res?.reconciledWarnings?.length) {
+                for (const warning of res.reconciledWarnings) {
+                  notify('error', 'Category Deletion Blocked', warning);
+                }
+              }
+            }
+          );
         }
         return;
       }
@@ -249,7 +257,15 @@ function PesaPilotShell() {
           );
         }
         if (isOnlineRef.current && shouldCommit()) {
-          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
+          runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true }).then(
+            (res) => {
+              if (res?.reconciledWarnings?.length) {
+                for (const warning of res.reconciledWarnings) {
+                  notify('error', 'Category Deletion Blocked', warning);
+                }
+              }
+            }
+          );
         }
       } catch (err) {
         if (!shouldCommit()) return;
@@ -483,13 +499,18 @@ function PesaPilotShell() {
   const runBackgroundSync = useCallback(
     async (opts?: { forceRetryFailed?: boolean; retryRecoverableOnly?: boolean }) => {
       if (!isOnlineRef.current || !isAuthenticated) return;
-      await runSyncCycle({
+      const res = await runSyncCycle({
         manual: false,
         forceRetryFailed: opts?.forceRetryFailed,
         retryRecoverableOnly: opts?.retryRecoverableOnly,
       });
+      if (res?.reconciledWarnings?.length) {
+        for (const warning of res.reconciledWarnings) {
+          notify('error', 'Category Deletion Blocked', warning);
+        }
+      }
     },
-    [isAuthenticated]
+    [isAuthenticated, notify]
   );
 
   const handleAuthComplete = useCallback(async () => {
@@ -499,9 +520,18 @@ function PesaPilotShell() {
     setActivePage('dashboard');
     clearAuthQueryParam();
     if (isOnlineRef.current) {
-      await runSyncCycle({ manual: false, forceRetryFailed: true, retryRecoverableOnly: true });
+      const res = await runSyncCycle({
+        manual: false,
+        forceRetryFailed: true,
+        retryRecoverableOnly: true,
+      });
+      if (res?.reconciledWarnings?.length) {
+        for (const warning of res.reconciledWarnings) {
+          notify('error', 'Category Deletion Blocked', warning);
+        }
+      }
     }
-  }, [syncWorkspaceForSession, clearAuthQueryParam]);
+  }, [syncWorkspaceForSession, clearAuthQueryParam, notify]);
 
   const handleSignOut = useCallback(async () => {
     resetInMemoryAuthState();
