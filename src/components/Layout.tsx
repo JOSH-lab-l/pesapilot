@@ -197,10 +197,10 @@ export const Layout: React.FC<LayoutProps> = ({
           {businessName} · {userName}
         </div>
 
-        {isAuthenticated && authEmail ? (
+        {isAuthenticated ? (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs">
             <div className="min-w-0">
-              <p className="truncate font-medium text-white">{authEmail}</p>
+              <p className="truncate font-medium text-white">{authEmail || userName}</p>
               {authRoleLabel && (
                 <p className="truncate text-[11px] text-teal-300">{authRoleLabel}</p>
               )}

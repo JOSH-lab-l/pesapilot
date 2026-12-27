@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/$/, '') ?? '';
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
@@ -19,6 +19,15 @@ export const supabaseHost = (() => {
   }
 })();
 
+export const supabaseStorageKey = (() => {
+  if (!isSupabaseConfigured) return null;
+  try {
+    return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
+  } catch {
+    return null;
+  }
+})();
+
 let client: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient | null {
@@ -29,10 +38,52 @@ export function getSupabaseClient(): SupabaseClient | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        ...(supabaseStorageKey ? { storageKey: supabaseStorageKey } : {}),
       },
     });
   }
   return client;
+}
+
+/**
+ * Safely inspects Supabase's own persisted auth record in localStorage to recover
+ * non-secret user identity metadata when offline and token refresh cannot reach the
+ * network. Never copies, returns, or stores access_token or refresh_token values.
+ */
+export function readPersistedSupabaseUser(): User | null {
+  if (!supabaseStorageKey || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(supabaseStorageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      refresh_token?: unknown;
+      user?: Partial<User> | null;
+    } | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (typeof parsed.refresh_token !== 'string' || !parsed.refresh_token.trim()) {
+      return null;
+    }
+    const rawUser = parsed.user;
+    if (!rawUser || typeof rawUser.id !== 'string' || !rawUser.id.trim()) {
+      return null;
+    }
+    return {
+      id: rawUser.id,
+      email: typeof rawUser.email === 'string' ? rawUser.email : undefined,
+      app_metadata:
+        rawUser.app_metadata && typeof rawUser.app_metadata === 'object'
+          ? rawUser.app_metadata
+          : {},
+      user_metadata:
+        rawUser.user_metadata && typeof rawUser.user_metadata === 'object'
+          ? rawUser.user_metadata
+          : {},
+      aud: typeof rawUser.aud === 'string' ? rawUser.aud : 'authenticated',
+      created_at: typeof rawUser.created_at === 'string' ? rawUser.created_at : '',
+    } as User;
+  } catch {
+    return null;
+  }
 }
 
 export interface SupabaseConnectivityStatus {

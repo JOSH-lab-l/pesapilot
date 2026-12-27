@@ -275,6 +275,91 @@ export async function updateAccountPassword(newPassword: string): Promise<void> 
   if (error) throw error;
 }
 
+export type AuthErrorKind = 'network' | 'discarded' | 'expired_or_invalid';
+
+/**
+ * Classifies Supabase auth/workspace errors so temporary network unavailability
+ * is never mistaken for an expired session or genuine sign-out.
+ */
+export function classifyAuthError(err: unknown): AuthErrorKind {
+  if (!err) return 'expired_or_invalid';
+  const obj = typeof err === 'object' ? (err as Record<string, unknown>) : null;
+  const name = typeof obj?.name === 'string' ? obj.name : '';
+  const code = typeof obj?.code === 'string' ? obj.code.toLowerCase() : '';
+  const status = typeof obj?.status === 'number' ? obj.status : null;
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof obj?.message === 'string'
+        ? obj.message
+        : String(err);
+  const lower = rawMessage.toLowerCase();
+
+  if (name === 'AuthRefreshDiscardedError') {
+    return 'discarded';
+  }
+
+  if (
+    name === 'AuthRetryableFetchError' ||
+    status === 0 ||
+    status === 429 ||
+    (status !== null && status >= 500) ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('network') ||
+    lower.includes('load failed') ||
+    lower.includes('fetch failed') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout') ||
+    lower.includes('aborted') ||
+    lower.includes('offline') ||
+    lower.includes('err_internet_disconnected') ||
+    lower.includes('err_name_not_resolved') ||
+    lower.includes('connection refused') ||
+    lower.includes('econn')
+  ) {
+    return 'network';
+  }
+
+  if (
+    name === 'AuthSessionMissingError' ||
+    code === 'refresh_token_not_found' ||
+    code === 'refresh_token_already_used' ||
+    code === 'session_not_found' ||
+    code === 'session_expired' ||
+    code === 'invalid_grant' ||
+    code === 'bad_jwt' ||
+    code === 'user_not_found' ||
+    code === 'user_banned' ||
+    lower.includes('invalid refresh token') ||
+    lower.includes('refresh token not found') ||
+    lower.includes('refresh token has already been used') ||
+    lower.includes('session not found') ||
+    lower.includes('session expired') ||
+    lower.includes('jwt expired') ||
+    lower.includes('invalid grant') ||
+    lower.includes('auth session missing') ||
+    status === 400 ||
+    status === 401 ||
+    status === 403
+  ) {
+    return 'expired_or_invalid';
+  }
+
+  // If the browser explicitly reports offline and error isn't a known auth rejection,
+  // treat it conservatively as a network outage rather than logging the user out.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'network';
+  }
+
+  return 'expired_or_invalid';
+}
+
+export function isNetworkError(err: unknown): boolean {
+  return classifyAuthError(err) === 'network';
+}
+
 /**
  * Clears active user-specific identity from settings without deleting legitimate
  * business records, notifications, or pending offline sync operations.
@@ -313,7 +398,18 @@ export async function signOutUser(): Promise<void> {
   const supabase = getSupabaseClient();
   try {
     if (supabase) {
-      await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut();
+      // Default global signOut fails offline and retains localStorage; fall back
+      // to local scope so an explicit user sign-out actually ends this session.
+      if (error && isNetworkError(error)) {
+        await supabase.auth.signOut({ scope: 'local' });
+      }
+    }
+  } catch {
+    if (supabase) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {
+        // Always finish clearing local identity below
+      });
     }
   } finally {
     await clearLocalSessionIdentity();

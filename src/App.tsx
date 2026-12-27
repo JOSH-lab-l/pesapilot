@@ -14,11 +14,13 @@ import { PosPage } from './pages/PosPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SalesPage } from './pages/SalesPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { getSupabaseClient } from './lib/supabase';
+import { getSupabaseClient, readPersistedSupabaseUser } from './lib/supabase';
 import {
   DEFAULT_GUEST_PROFILE,
+  classifyAuthError,
   clearLocalSessionIdentity,
   deriveProfileFromAuthUser,
+  isNetworkError,
   isTrustedPlatformAdmin,
   resolveAndSyncUserWorkspace,
   signOutUser,
@@ -72,6 +74,13 @@ function PesaPilotShell() {
   const workspaceResolvedForUserIdRef = useRef<string | null>(null);
   const lastEvaluatedBizRef = useRef<string | null>(null);
   const settingsRef = useRef<AppSettings | undefined>(undefined);
+  const authUserRef = useRef<User | null>(null);
+  const needsOnlineRefreshRef = useRef(false);
+  const workspaceNeedsOnlineSyncRef = useRef(false);
+
+  useEffect(() => {
+    authUserRef.current = authUser;
+  }, [authUser]);
 
   useEffect(() => {
     isOnlineRef.current = isOnline;
@@ -114,6 +123,8 @@ function PesaPilotShell() {
     lastResolvedUserIdRef.current = null;
     workspaceResolvedForUserIdRef.current = null;
     lastEvaluatedBizRef.current = null;
+    needsOnlineRefreshRef.current = false;
+    workspaceNeedsOnlineSyncRef.current = false;
     setAuthUser(null);
     setAuthProfile(null);
     setIsAuthenticated(false);
@@ -133,9 +144,37 @@ function PesaPilotShell() {
     setAuthProfile(deriveProfileFromAuthUser(user, scoped));
   }, []);
 
+  const restoreOfflineSession = useCallback(
+    async (user: User, isCancelled?: () => boolean) => {
+      const currentSettings = settingsRef.current ?? (await db.settings.get('app_settings'));
+      if (isCancelled?.()) return;
+      if (currentSettings) settingsRef.current = currentSettings;
+
+      const userChanged = activeUserIdRef.current !== user.id;
+      activeUserIdRef.current = user.id;
+      workspaceNeedsOnlineSyncRef.current = true;
+      applyAuthenticatedUser(user, currentSettings);
+
+      if (currentSettings?.cloudUserId === user.id) {
+        workspaceResolvedForUserIdRef.current = user.id;
+        setWorkspaceResolvedForUserId(user.id);
+        setWorkspaceError(null);
+      } else if (userChanged || !workspaceResolvedForUserIdRef.current) {
+        workspaceResolvedForUserIdRef.current = null;
+        setWorkspaceResolvedForUserId(null);
+        setWorkspaceError(
+          'You are offline. Connect to the internet to finish loading your business workspace.'
+        );
+      }
+    },
+    [applyAuthenticatedUser]
+  );
+
   const resolveWorkspaceForUser = useCallback(
     async (user: User, forceResolve = false) => {
       const userChanged = activeUserIdRef.current !== user.id;
+      const currentSettings = settingsRef.current ?? (await db.settings.get('app_settings'));
+      if (currentSettings) settingsRef.current = currentSettings;
 
       if (userChanged) {
         workspaceResolvedForUserIdRef.current = null;
@@ -143,7 +182,25 @@ function PesaPilotShell() {
         setWorkspaceError(null);
         lastEvaluatedBizRef.current = null;
         setNavTarget(null);
-        applyAuthenticatedUser(user, settingsRef.current);
+        applyAuthenticatedUser(user, currentSettings);
+      }
+
+      // When offline, keep the authenticated user seamlessly in their own local
+      // workspace without firing failing cloud queries or clearing their identity.
+      if (!isOnlineRef.current) {
+        activeUserIdRef.current = user.id;
+        workspaceNeedsOnlineSyncRef.current = true;
+        applyAuthenticatedUser(user, currentSettings);
+        if (currentSettings?.cloudUserId === user.id) {
+          workspaceResolvedForUserIdRef.current = user.id;
+          setWorkspaceResolvedForUserId(user.id);
+          setWorkspaceError(null);
+        } else {
+          setWorkspaceError(
+            'You are offline. Connect to the internet to finish loading your business workspace.'
+          );
+        }
+        return;
       }
 
       if (
@@ -165,7 +222,7 @@ function PesaPilotShell() {
         authSeqRef.current === seq && activeUserIdRef.current === user.id;
 
       if (!userChanged) {
-        applyAuthenticatedUser(user, settingsRef.current);
+        applyAuthenticatedUser(user, currentSettings);
       }
       setWorkspaceError(null);
 
@@ -182,6 +239,7 @@ function PesaPilotShell() {
         workspaceResolvedForUserIdRef.current = user.id;
         setWorkspaceResolvedForUserId(user.id);
         setWorkspaceError(null);
+        workspaceNeedsOnlineSyncRef.current = false;
 
         if (result.createdNewBusiness) {
           notify(
@@ -198,6 +256,23 @@ function PesaPilotShell() {
         lastResolvedUserIdRef.current = null;
         const message =
           err instanceof Error ? err.message : 'Unable to sync business workspace.';
+
+        // Treat transient network failures as offline preservation—never sign out
+        // and never disrupt an already loaded same-user workspace.
+        if (isNetworkError(err)) {
+          workspaceNeedsOnlineSyncRef.current = true;
+          if (settingsRef.current?.cloudUserId === user.id) {
+            workspaceResolvedForUserIdRef.current = user.id;
+            setWorkspaceResolvedForUserId(user.id);
+            setWorkspaceError(null);
+          } else {
+            setWorkspaceError(
+              'Unable to reach the server right now. Connect to the internet and retry.'
+            );
+          }
+          return;
+        }
+
         setWorkspaceError(message);
         notify('error', 'Workspace Setup Warning', message);
       }
@@ -227,36 +302,84 @@ function PesaPilotShell() {
 
     let cancelled = false;
 
-    supabase.auth.getSession().then(async ({ data }) => {
+    const handleSessionFailure = async (error: unknown) => {
       if (cancelled) return;
-      const user = data.session?.user ?? null;
-      setAuthResolved(true);
+      const kind = error ? classifyAuthError(error) : null;
+      const persistedUser = readPersistedSupabaseUser();
 
-      if (user) {
+      // Concurrent sign-out/switch superseded this check; leave state untouched.
+      if (kind === 'discarded') {
+        setAuthResolved(true);
+        return;
+      }
+
+      // Network loss while refreshing an expired access token must NOT sign the
+      // user out when Supabase still holds their persisted session locally.
+      if (persistedUser && (kind === 'network' || !isOnlineRef.current)) {
+        needsOnlineRefreshRef.current = true;
+        workspaceNeedsOnlineSyncRef.current = true;
+        setAuthResolved(true);
+        await restoreOfflineSession(persistedUser, () => cancelled);
+        return;
+      }
+
+      // Genuinely expired/revoked session (Supabase removed the dead session).
+      if (kind === 'expired_or_invalid' && !persistedUser && activeUserIdRef.current) {
+        needsOnlineRefreshRef.current = false;
+        setAuthResolved(true);
+        resetInMemoryAuthState();
         if (ready) {
-          await resolveWorkspaceForUser(user, false);
-        } else {
-          if (activeUserIdRef.current !== user.id) {
+          await clearLocalSessionIdentity();
+        }
+        notify(
+          'info',
+          'Session Expired',
+          'Please sign in again to resume cloud sync. Your local records remain safe.'
+        );
+        return;
+      }
+
+      // Genuinely signed out (no persisted session).
+      needsOnlineRefreshRef.current = false;
+      setAuthResolved(true);
+      resetInMemoryAuthState();
+      if (ready) {
+        await clearLocalSessionIdentity();
+      }
+    };
+
+    supabase.auth
+      .getSession()
+      .then(async ({ data, error }) => {
+        if (cancelled) return;
+        const user = data.session?.user ?? null;
+
+        if (user) {
+          needsOnlineRefreshRef.current = false;
+          setAuthResolved(true);
+          if (ready) {
+            await resolveWorkspaceForUser(user, false);
+          } else if (activeUserIdRef.current !== user.id) {
             activeUserIdRef.current = user.id;
             workspaceResolvedForUserIdRef.current = null;
             setWorkspaceResolvedForUserId(null);
             applyAuthenticatedUser(user, settingsRef.current);
           }
+          return;
         }
-      } else {
-        resetInMemoryAuthState();
-        if (ready) {
-          await clearLocalSessionIdentity();
-        }
-      }
-    });
+
+        await handleSessionFailure(error);
+      })
+      .catch(async (err) => {
+        await handleSessionFailure(err);
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (cancelled) return;
       const user = session?.user ?? null;
-      setAuthResolved(true);
 
       if (event === 'PASSWORD_RECOVERY') {
+        setAuthResolved(true);
         if (user && activeUserIdRef.current !== user.id) {
           activeUserIdRef.current = user.id;
           applyAuthenticatedUser(user, settingsRef.current);
@@ -266,13 +389,26 @@ function PesaPilotShell() {
         return;
       }
 
-      if (!user) {
+      // Only an explicit SIGNED_OUT event clears local session identity.
+      // INITIAL_SESSION with null session can occur during offline token-refresh
+      // failure, which getSession() above distinguishes via error classification.
+      if (event === 'SIGNED_OUT') {
+        needsOnlineRefreshRef.current = false;
+        workspaceNeedsOnlineSyncRef.current = false;
+        setAuthResolved(true);
         resetInMemoryAuthState();
         if (ready) {
           await clearLocalSessionIdentity();
         }
         return;
       }
+
+      if (!user) {
+        return;
+      }
+
+      needsOnlineRefreshRef.current = false;
+      setAuthResolved(true);
 
       if (!ready) {
         if (activeUserIdRef.current !== user.id) {
@@ -284,6 +420,19 @@ function PesaPilotShell() {
         return;
       }
 
+      // On token refresh for the already-active and resolved user, just refresh
+      // the in-memory user object without racing the reconnect recovery sequence.
+      if (
+        event === 'TOKEN_REFRESHED' &&
+        activeUserIdRef.current === user.id &&
+        workspaceResolvedForUserIdRef.current === user.id
+      ) {
+        setAuthUser(user);
+        setAuthEmail(user.email ?? null);
+        setIsPlatformAdmin(isTrustedPlatformAdmin(user));
+        return;
+      }
+
       await resolveWorkspaceForUser(user, false);
     });
 
@@ -291,7 +440,14 @@ function PesaPilotShell() {
       cancelled = true;
       listener.subscription.unsubscribe();
     };
-  }, [ready, applyAuthenticatedUser, resetInMemoryAuthState, resolveWorkspaceForUser]);
+  }, [
+    ready,
+    applyAuthenticatedUser,
+    notify,
+    resetInMemoryAuthState,
+    resolveWorkspaceForUser,
+    restoreOfflineSession,
+  ]);
 
   // One-time silent startup evaluation for active business so pre-existing low/out
   // products appear in the notification bell without spamming sound or duplicates.
@@ -353,15 +509,75 @@ function PesaPilotShell() {
     notify('info', 'Signed Out', 'Local workspace data remains available offline.');
   }, [resetInMemoryAuthState, notify]);
 
-  // Automatically synchronize when connectivity returns (offline -> online)
+  // Automatically refresh session (if needed) and synchronize when connectivity returns (offline -> online)
   useEffect(() => {
+    if (!ready) return;
     const reconnected = !wasOnlineRef.current && isOnline;
     wasOnlineRef.current = isOnline;
-    if (!ready || !isOnline || !isAuthenticated) return;
-    if (reconnected) {
-      runBackgroundSync({ forceRetryFailed: true, retryRecoverableOnly: true });
-    }
-  }, [ready, isOnline, isAuthenticated, runBackgroundSync]);
+    if (!isOnline || !isAuthenticated || !reconnected) return;
+
+    let cancelled = false;
+    const recoverOnline = async () => {
+      const supabase = getSupabaseClient();
+      if (supabase && needsOnlineRefreshRef.current) {
+        try {
+          const { data, error } = await supabase.auth.refreshSession();
+          if (cancelled) return;
+          if (error) {
+            const kind = classifyAuthError(error);
+            if (kind === 'network' || kind === 'discarded') {
+              return;
+            }
+            if (!readPersistedSupabaseUser()) {
+              resetInMemoryAuthState();
+              await clearLocalSessionIdentity();
+              notify(
+                'info',
+                'Session Expired',
+                'Please sign in again to resume cloud sync. Your local records remain safe.'
+              );
+              return;
+            }
+            return;
+          }
+          if (data.session?.user) {
+            needsOnlineRefreshRef.current = false;
+            applyAuthenticatedUser(data.session.user, settingsRef.current);
+            // Push queued offline changes before pulling fresh cloud records.
+            await runBackgroundSync({ forceRetryFailed: true, retryRecoverableOnly: true });
+            if (!cancelled && workspaceNeedsOnlineSyncRef.current) {
+              workspaceNeedsOnlineSyncRef.current = false;
+              await resolveWorkspaceForUser(data.session.user, true);
+            }
+            return;
+          }
+        } catch (err) {
+          if (isNetworkError(err)) return;
+        }
+      }
+
+      const currentUser = authUserRef.current;
+      await runBackgroundSync({ forceRetryFailed: true, retryRecoverableOnly: true });
+      if (!cancelled && workspaceNeedsOnlineSyncRef.current && currentUser) {
+        workspaceNeedsOnlineSyncRef.current = false;
+        await resolveWorkspaceForUser(currentUser, true);
+      }
+    };
+
+    recoverOnline();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    ready,
+    isOnline,
+    isAuthenticated,
+    applyAuthenticatedUser,
+    notify,
+    resetInMemoryAuthState,
+    resolveWorkspaceForUser,
+    runBackgroundSync,
+  ]);
 
   // Automatically synchronize shortly after local transactions and data changes commit
   useEffect(() => {
